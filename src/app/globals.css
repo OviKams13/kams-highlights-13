@@ -42,4 +42,167 @@
     min-height: 100dvh;
     touch-action: manipulation;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * The document page and the highlights.
+ *
+ * WARNING — layered vs unlayered CSS (hand-off §5). Everything below is
+ * UNLAYERED on purpose. Tailwind v4 puts its utilities in `@layer utilities`,
+ * and unlayered CSS always beats layered CSS, whatever the specificity. So:
+ * - these rules win over any Tailwind class put on the same element (the narrow
+ *   `.hl-mark` padding must stay the winner: it keeps two separate highlights
+ *   visibly apart);
+ * - if they are ever moved into an `@layer`, check that padding again.
+ * Inline styles (the document formatting) beat both: this is why a highlighted
+ * piece gets no inline colour or background (src/ui/docStyles.ts).
+ * ---------------------------------------------------------------------------
+ */
+
+/* The page width drives the scale of the document. */
+.doc-stage {
+  container-type: inline-size;
+}
+
+.doc-page {
+  /*
+   * Length of one document point: 4/3 px (real size) on a wide page, never under
+   * 17/16 px, so that 16 pt body text is 17 px on a phone.
+   */
+  --doc-scale: clamp(1.0625px, calc(100cqw / 612), calc(4px / 3));
+
+  max-width: 816px; /* A4 at 96 dpi */
+  min-height: 50dvh;
+  margin-inline: auto;
+  padding: 20px;
+  background-color: var(--color-page);
+  color: var(--color-page-text);
+  font-family: var(--font-doc);
+  line-height: 1.5;
+  /* A long press must not open the system selection; no double-tap zoom. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+@media (width >= 768px) {
+  .doc-page {
+    padding: 72px; /* ≈ 2.5 cm */
+    box-shadow: 0 1px 8px rgb(0 0 0 / 0.12);
+  }
+}
+
+/*
+ * Long documents (phase 6.5): off-screen chunks cost almost nothing. This also
+ * clips what overflows a chunk, hence the side room for focus rings and tap
+ * areas. `auto` remembers the real height of a chunk once it has been drawn.
+ */
+.doc-chunk {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 800px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
+.doc-paragraph {
+  min-height: 1.5em;
+  white-space: pre-wrap; /* spaces, tabs and line breaks as in the file */
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+
+:is(h1, h2, h3, h4, h5, h6, [role='heading']).doc-paragraph:not(:first-child) {
+  margin-top: 0.4em;
+}
+
+.doc-marker {
+  display: inline-block;
+  padding-right: 0.35em;
+  text-indent: 0;
+  white-space: pre;
+}
+
+/* A wide table scrolls inside its own box; the page never scrolls sideways. */
+.doc-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.doc-table td {
+  border: 1px solid var(--color-page-text);
+  padding: 0 0.4em;
+  vertical-align: top;
+}
+
+.doc-table .doc-paragraph {
+  overflow-wrap: normal;
+}
+
+.hl-word,
+.hl-gap {
+  /* Keyboard focus never hides under the sticky bars. */
+  scroll-margin-block: 5rem;
+}
+
+.hl-word {
+  cursor: pointer;
+  border-radius: var(--radius-mark);
+  outline-offset: 1px;
+}
+
+/* The highlight: WPS Dark Yellow. */
+.hl-mark {
+  background-color: var(--color-marker);
+  color: var(--color-marker-text);
+  border-radius: var(--radius-mark);
+  padding-block: 0.05em;
+  padding-inline: 0.04em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.hl-gap {
+  position: relative;
+}
+
+.hl-gap[data-tappable] {
+  cursor: pointer;
+}
+
+/* Faint tint: this gap can join its two words. */
+.hl-gap[data-tappable][aria-pressed='false'] {
+  background-color: var(--color-gap-tint);
+}
+
+/* A larger tap area than the space itself, above the edges of its words. */
+.hl-gap[data-tappable]::before {
+  content: '';
+  position: absolute;
+  inset: -0.2em;
+  z-index: 1;
+}
+
+@media (pointer: coarse) {
+  .hl-gap[data-tappable]::before {
+    inset: -0.45em;
+  }
+}
+
+/* Hover only where there is a real pointer: no "sticky" hover on touch screens. */
+@media (hover: hover) {
+  .hl-word[aria-pressed='false']:hover {
+    background-color: var(--color-hover-tint);
+  }
 }

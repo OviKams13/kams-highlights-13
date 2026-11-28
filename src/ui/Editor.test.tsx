@@ -1,0 +1,316 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openDocx } from '@/docx/open';
+import { documentXml, makeDocx } from '@/docx/testing';
+import { Editor } from './Editor';
+import { groupByMark } from './segments';
+
+// `groupByMark` runs once per paragraph render: the spy counts the renders.
+vi.mock(import('./segments'), async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, groupByMark: vi.fn(original.groupByMark) };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.mocked(groupByMark).mockClear();
+});
+
+const run = (text: string, rPr = '') =>
+  `<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+const p = (...runs: string[]) => `<w:p>${runs.join('')}</w:p>`;
+const DARK = '<w:highlight w:val="darkYellow"/>';
+
+const PHRASE = p(run('Extremely pleased and excited.'));
+
+async function open(body: string) {
+  const bytes = await makeDocx({ 'word/document.xml': documentXml(body) });
+  return openDocx(bytes, 'answer.docx');
+}
+
+async function renderEditor(body: string = PHRASE) {
+  const onDownload = vi.fn();
+  const doc = await open(body);
+  const view = render(<Editor doc={doc} onDownload={onDownload} />);
+  return { ...view, doc, onDownload };
+}
+
+const word = (name: string) => screen.getByRole('button', { name });
+const gap = (before: string, after: string) =>
+  screen.getByRole('button', { name: `Space between “${before}” and “${after}”` });
+const tap = (element: Element) => fireEvent.click(element);
+/** The text of each `<mark>`, in order. */
+const marksIn = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll('mark.hl-mark'), (mark) => mark.textContent);
+const pressed = (element: Element) => element.getAttribute('aria-pressed');
+const tappable = (element: Element) => element.hasAttribute('data-tappable');
+const undoButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Undo' });
+const clearButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Clear all' });
+const counter = () => screen.getByRole('toolbar').querySelector('[aria-live]')!.textContent;
+
+describe('tap rules in the page', () => {
+  it('highlights the tapped word only', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+
+    expect(marksIn(container)).toEqual(['pleased']);
+    expect(pressed(word('pleased'))).toBe('true');
+    expect(pressed(word('and'))).toBe('false');
+    expect(counter()).toBe('1 word');
+  });
+
+  it('never joins two neighbouring words by itself', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    tap(word('and'));
+    expect(marksIn(container)).toEqual(['pleased', 'and']);
+  });
+
+  it('makes a gap tappable only between two highlighted words', async () => {
+    const { container } = await renderEditor();
+    const space = () => gap('pleased', 'and');
+    expect(tappable(space())).toBe(false);
+    expect(space().getAttribute('aria-disabled')).toBe('true');
+    expect(space().getAttribute('tabindex')).toBe('-1');
+
+    tap(word('pleased'));
+    expect(tappable(space())).toBe(false);
+    tap(space()); // does nothing
+    expect(marksIn(container)).toEqual(['pleased']);
+
+    tap(word('and'));
+    expect(tappable(space())).toBe(true);
+    expect(space().getAttribute('aria-disabled')).toBe('false');
+    expect(space().getAttribute('tabindex')).toBe('0');
+    expect(pressed(space())).toBe('false');
+  });
+
+  it('joins two words with a tap on their gap, and splits them with a second tap', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    tap(word('and'));
+
+    tap(gap('pleased', 'and'));
+    expect(marksIn(container)).toEqual(['pleased and']);
+    expect(pressed(gap('pleased', 'and'))).toBe('true');
+    expect(counter()).toBe('2 words');
+
+    tap(gap('pleased', 'and'));
+    expect(marksIn(container)).toEqual(['pleased', 'and']);
+  });
+
+  it('removes a word and the gaps beside it on a second tap', async () => {
+    const { container } = await renderEditor();
+    for (const name of ['pleased', 'and', 'excited']) tap(word(name));
+    tap(gap('pleased', 'and'));
+    tap(gap('and', 'excited'));
+    expect(marksIn(container)).toEqual(['pleased and excited']);
+
+    tap(word('and'));
+    expect(marksIn(container)).toEqual(['pleased', 'excited']);
+    expect(tappable(gap('pleased', 'and'))).toBe(false);
+    expect(tappable(gap('and', 'excited'))).toBe(false);
+
+    // Highlighting the word again does not bring the joins back.
+    tap(word('and'));
+    expect(marksIn(container)).toEqual(['pleased', 'and', 'excited']);
+  });
+
+  it('never makes a gap with a line break or a tab tappable', async () => {
+    const { container } = await renderEditor(
+      p(run('one'), '<w:r><w:br/></w:r>', run('two'), '<w:r><w:tab/></w:r>', run('three')),
+    );
+    for (const name of ['one', 'two', 'three']) tap(word(name));
+    expect(tappable(gap('one', 'two'))).toBe(false);
+    expect(tappable(gap('two', 'three'))).toBe(false);
+    expect(marksIn(container)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('works with the keyboard and keeps the focus on the unit', async () => {
+    const { container } = await renderEditor();
+    for (const [name, key] of [
+      ['pleased', 'Enter'],
+      ['and', ' '],
+    ] as const) {
+      word(name).focus();
+      expect(fireEvent.keyDown(word(name), { key })).toBe(false); // preventDefault
+      expect(document.activeElement).toBe(word(name));
+    }
+    gap('pleased', 'and').focus();
+    fireEvent.keyDown(gap('pleased', 'and'), { key: 'Enter' });
+    expect(marksIn(container)).toEqual(['pleased and']);
+    expect(document.activeElement).toBe(gap('pleased', 'and'));
+
+    fireEvent.keyDown(word('excited'), { key: 'a' });
+    expect(pressed(word('excited'))).toBe('false');
+  });
+});
+
+describe('the marks of the file', () => {
+  const BODY = p(run('Cyprus International', DARK), run(' University'));
+
+  it('shows the darkYellow already there as marks that can be edited', async () => {
+    const { container } = await renderEditor(BODY);
+    expect(marksIn(container)).toEqual(['Cyprus International']);
+    expect(counter()).toBe('2 words');
+    expect(undoButton().disabled).toBe(true);
+
+    tap(gap('Cyprus', 'International'));
+    expect(marksIn(container)).toEqual(['Cyprus', 'International']);
+  });
+
+  it('gives Download the current marks', async () => {
+    const { onDownload } = await renderEditor(BODY);
+    tap(word('University'));
+    tap(screen.getByRole('button', { name: 'Download' }));
+    expect(onDownload).toHaveBeenCalledWith(new Map([[0, [0, 1, 2, 4]]]));
+  });
+});
+
+describe('formatting of a unit', () => {
+  const BODY = p(
+    run('Engin', '<w:b/><w:color w:val="FF0000"/>'),
+    run('eering', '<w:i/>'),
+    run(' now', '<w:highlight w:val="yellow"/>'),
+  );
+
+  it('keeps each run formatting inside a word cut over two runs', async () => {
+    await renderEditor(BODY);
+    const [first, second] = Array.from(word('Engineering').children) as HTMLElement[];
+    expect(first!.textContent).toBe('Engin');
+    expect(first!.style.fontWeight).toBe('700');
+    expect(first!.style.color).toBe('rgb(255, 0, 0)');
+    expect(second!.textContent).toBe('eering');
+    expect(second!.style.fontStyle).toBe('italic');
+    expect(second!.style.fontWeight).toBe('');
+  });
+
+  it('shows black on Dark Yellow instead of the text colour and the other highlight', async () => {
+    await renderEditor(BODY);
+    expect(word('now').style.backgroundColor).toBe('rgb(255, 255, 0)');
+    tap(word('now'));
+    tap(word('Engineering'));
+    expect(word('now').style.backgroundColor).toBe('');
+    expect((word('Engineering').firstElementChild as HTMLElement).style.color).toBe('');
+  });
+
+  it('keeps the whole paragraph text, spaces and punctuation included', async () => {
+    const { container } = await renderEditor(p(run('  (see: '), run('Node.js) — ok. ')));
+    expect(container.querySelector('.doc-paragraph')!.textContent).toBe('  (see: Node.js) — ok. ');
+  });
+});
+
+describe('Undo', () => {
+  it('goes back one tap at a time', async () => {
+    const { container } = await renderEditor();
+    expect(undoButton().disabled).toBe(true);
+    tap(word('pleased'));
+    tap(word('and'));
+    tap(gap('pleased', 'and'));
+
+    tap(undoButton());
+    expect(marksIn(container)).toEqual(['pleased', 'and']);
+    tap(undoButton());
+    expect(marksIn(container)).toEqual(['pleased']);
+    tap(undoButton());
+    expect(marksIn(container)).toEqual([]);
+    expect(undoButton().disabled).toBe(true);
+  });
+
+  it('brings back a removed word with its joins in one step', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    tap(word('and'));
+    tap(gap('pleased', 'and'));
+    tap(word('and'));
+    tap(undoButton());
+    expect(marksIn(container)).toEqual(['pleased and']);
+  });
+
+  it('ignores a tap that changes nothing', async () => {
+    await renderEditor();
+    tap(gap('pleased', 'and'));
+    expect(undoButton().disabled).toBe(true);
+  });
+
+  it.each([
+    ['Ctrl+Z', { ctrlKey: true }],
+    ['Cmd+Z', { metaKey: true }],
+  ])('works with %s', async (_, modifier) => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    expect(fireEvent.keyDown(window, { key: 'z', ...modifier })).toBe(false);
+    expect(marksIn(container)).toEqual([]);
+  });
+
+  it('leaves Z and Ctrl+Shift+Z alone', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    fireEvent.keyDown(window, { key: 'z' });
+    fireEvent.keyDown(window, { key: 'Z', ctrlKey: true, shiftKey: true });
+    expect(marksIn(container)).toEqual(['pleased']);
+  });
+});
+
+describe('Clear all', () => {
+  const BODY = p(run('one two', DARK)) + p(run('three', DARK));
+
+  it('does nothing when the question is refused', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { container } = await renderEditor(BODY);
+    tap(clearButton());
+    expect(confirm).toHaveBeenCalledWith('Remove all highlights from this document?');
+    expect(marksIn(container)).toEqual(['one two', 'three']);
+  });
+
+  it('removes every highlight, and one Undo brings them all back', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { container } = await renderEditor(BODY);
+    tap(clearButton());
+    expect(marksIn(container)).toEqual([]);
+    expect(counter()).toBe('0 words');
+    expect(clearButton().disabled).toBe(true);
+
+    tap(undoButton());
+    expect(marksIn(container)).toEqual(['one two', 'three']);
+  });
+
+  it('is in the ⋯ menu, which closes with Escape', async () => {
+    await renderEditor(BODY);
+    const more = screen.getByRole('button', { name: 'More actions' });
+    tap(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('hint', () => {
+  it('disappears after three highlights', async () => {
+    await renderEditor();
+    const hint = () => screen.queryByText(/Tap a word to highlight it/);
+    tap(word('pleased'));
+    tap(word('and'));
+    expect(hint()).not.toBeNull();
+    tap(word('excited'));
+    expect(hint()).toBeNull();
+  });
+});
+
+describe('performance (6.5)', () => {
+  it('re-renders only the paragraph that was tapped', async () => {
+    await renderEditor(p(run('alpha beta')) + p(run('gamma delta')) + p(run('epsilon')));
+    const rendered = () =>
+      vi.mocked(groupByMark).mock.calls.map(([segments]) => segments[0]!.pieces[0]!.text);
+    expect(rendered()).toEqual(['alpha', 'gamma', 'epsilon']);
+
+    for (const action of [() => tap(word('gamma')), () => tap(undoButton())]) {
+      vi.mocked(groupByMark).mockClear();
+      action();
+      expect(rendered()).toEqual(['gamma']);
+    }
+  });
+});
