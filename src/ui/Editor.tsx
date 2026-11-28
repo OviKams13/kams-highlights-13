@@ -4,16 +4,20 @@
  *
  * Give it `key={doc.id}`: the marks and the Undo stack belong to one document.
  */
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { exportDocx } from '@/docx/export';
 import type { DocModel } from '@/docx/types';
+import { deliverFile } from './deliverFile';
 import {
   countMarkedWords,
   initialMarksState,
   type Marks,
   marksReducer,
+  type MarksState,
   type ToggleTarget,
 } from './marksState';
 import { Page } from './Page';
+import { Toast, type ToastMessage } from './Toast';
 import { Toolbar } from './Toolbar';
 
 const APP_NAME = 'Kams Highlights 13';
@@ -21,19 +25,50 @@ const CLEAR_QUESTION = 'Remove all highlights from this document?';
 /** The hint disappears after this many highlights. */
 const HINT_LIMIT = 3;
 
+const DOWNLOAD_ERROR = 'The file could not be created. Your highlights are still here.';
+
 type EditorProps = {
   doc: DocModel;
+  /** Where the document was left; without it, the highlights of the file. */
+  initialState?: MarksState;
+  /** Called with every new state, so the caller can keep it. Must be stable. */
+  onStateChange?: (state: MarksState) => void;
+  /** The marks that are now in a downloaded or shared file. */
+  onExported?: (marks: Marks) => void;
   onBack?: () => void;
-  /** Receives the current marks (units per paragraph), ready for `exportDocx`. */
-  onDownload?: (marks: Marks) => void;
 };
 
-export function Editor({ doc, onBack, onDownload }: EditorProps) {
-  const [{ marks, history, highlightsMade }, dispatch] = useReducer(
+export function Editor({ doc, initialState, onStateChange, onExported, onBack }: EditorProps) {
+  const [state, dispatch] = useReducer(
     marksReducer,
     doc,
-    initialMarksState,
+    (opened) => initialState ?? initialMarksState(opened),
   );
+  const { marks, history, highlightsMade } = state;
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const hideToast = useCallback(() => setToast(null), []);
+
+  // Before the next event: leaving the editor right after a tap keeps that tap.
+  useLayoutEffect(() => onStateChange?.(state), [state, onStateChange]);
+
+  async function download() {
+    setExporting(true);
+    const show = (text: string, error?: boolean) =>
+      setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text, error }));
+    try {
+      const file = await exportDocx(doc, marks);
+      const delivery = await deliverFile(file);
+      if (delivery === 'cancelled') return;
+      onExported?.(marks);
+      if (delivery === 'downloaded') show(`Downloaded ${file.name}`);
+    } catch (error) {
+      console.error(error);
+      show(DOWNLOAD_ERROR, true);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // Stable, so that React.memo can skip the paragraphs that did not change.
   const toggle = useCallback(
@@ -70,7 +105,7 @@ export function Editor({ doc, onBack, onDownload }: EditorProps) {
         onClear={() => {
           if (window.confirm(CLEAR_QUESTION)) dispatch({ type: 'clear' });
         }}
-        onDownload={onDownload && (() => onDownload(marks))}
+        onDownload={exporting ? undefined : download}
         onBack={onBack}
       />
       <main className="px-1 pt-2 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-6 md:pb-8">
@@ -81,6 +116,7 @@ export function Editor({ doc, onBack, onDownload }: EditorProps) {
           </p>
         )}
       </main>
+      <Toast message={toast} onDone={hideToast} />
     </>
   );
 }

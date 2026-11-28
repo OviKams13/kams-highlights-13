@@ -14,7 +14,7 @@ type ToolbarProps = {
   canClear: boolean;
   onUndo: () => void;
   onClear: () => void;
-  /** Without it, the Download button is disabled. */
+  /** Without it (a file is being prepared), the Download button is disabled. */
   onDownload?: () => void;
   /** Without it, there is no back button. */
   onBack?: () => void;

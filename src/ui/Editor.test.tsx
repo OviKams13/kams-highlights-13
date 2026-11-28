@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDocx } from '@/docx/open';
 import { documentXml, makeDocx } from '@/docx/testing';
 import { Editor } from './Editor';
+import { initialMarksState } from './marksState';
 import { groupByMark } from './segments';
 
 // `groupByMark` runs once per paragraph render: the spy counts the renders.
@@ -14,8 +15,23 @@ vi.mock(import('./segments'), async (importOriginal) => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.mocked(groupByMark).mockClear();
 });
+
+/** Replaces the download of the browser (jsdom has none); returns the files given to it. */
+function catchDownloads() {
+  const files: File[] = [];
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, {
+      createObjectURL: (file: File) => `blob:${files.push(file)}`,
+      revokeObjectURL: () => {},
+    }),
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  return files;
+}
 
 const run = (text: string, rPr = '') =>
   `<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -30,10 +46,10 @@ async function open(body: string) {
 }
 
 async function renderEditor(body: string = PHRASE) {
-  const onDownload = vi.fn();
+  const onExported = vi.fn();
   const doc = await open(body);
-  const view = render(<Editor doc={doc} onDownload={onDownload} />);
-  return { ...view, doc, onDownload };
+  const view = render(<Editor doc={doc} onExported={onExported} />);
+  return { ...view, doc, onExported };
 }
 
 const word = (name: string) => screen.getByRole('button', { name });
@@ -159,12 +175,37 @@ describe('the marks of the file', () => {
     tap(gap('Cyprus', 'International'));
     expect(marksIn(container)).toEqual(['Cyprus', 'International']);
   });
+});
 
-  it('gives Download the current marks', async () => {
-    const { onDownload } = await renderEditor(BODY);
+describe('Download', () => {
+  const BODY = p(run('Cyprus International', DARK), run(' University'));
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Download' });
+
+  it('downloads <name>_highlighted.docx with the current marks, and says so', async () => {
+    const files = catchDownloads();
+    const { onExported } = await renderEditor(BODY);
     tap(word('University'));
-    tap(screen.getByRole('button', { name: 'Download' }));
-    expect(onDownload).toHaveBeenCalledWith(new Map([[0, [0, 1, 2, 4]]]));
+    tap(button());
+
+    await screen.findByText('Downloaded answer_highlighted.docx');
+    expect(files.map((file) => file.name)).toEqual(['answer_highlighted.docx']);
+    const exported = await openDocx(files[0]!, files[0]!.name);
+    expect(initialMarksState(exported).marks).toEqual(new Map([[0, [0, 1, 2, 4]]]));
+    expect(onExported).toHaveBeenCalledWith(new Map([[0, [0, 1, 2, 4]]]));
+    await waitFor(() => expect(button().disabled).toBe(false));
+  });
+
+  it('says when the file cannot be created, and keeps the highlights', async () => {
+    const files = catchDownloads();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { doc, onExported, container } = await renderEditor(BODY);
+    doc.zip.remove('word/document.xml');
+    tap(button());
+
+    await screen.findByText(/could not be created/);
+    expect(files).toEqual([]);
+    expect(onExported).not.toHaveBeenCalled();
+    expect(marksIn(container)).toEqual(['Cyprus International']);
   });
 });
 
