@@ -206,3 +206,19 @@
     background-color: var(--color-hover-tint);
   }
 }
+
+/* The download message fades in and out over its 3 s (a.ui-spec.md §5–6). */
+.toast {
+  animation: toast-fade 3s both;
+}
+
+@keyframes toast-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  95% {
+    opacity: 1;
+  }
+}
