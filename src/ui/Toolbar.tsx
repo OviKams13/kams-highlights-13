@@ -5,7 +5,9 @@
  *   in a bar fixed at the bottom (thumb zone).
  */
 import { useEffect, useRef, useState } from 'react';
+import type { SaveState } from '@/storage/autosave';
 import { BackIcon, DownloadIcon, MoreIcon, UndoIcon } from './icons';
+import { SaveStatus } from './SaveStatus';
 
 type ToolbarProps = {
   fileName: string;
@@ -18,6 +20,7 @@ type ToolbarProps = {
   onDownload?: () => void;
   /** Without it, there is no back button. */
   onBack?: () => void;
+  saveState?: SaveState;
 };
 
 const BUTTON =
@@ -33,6 +36,7 @@ export function Toolbar({
   onClear,
   onDownload,
   onBack,
+  saveState,
 }: ToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -60,9 +64,12 @@ export function Toolbar({
           <BackIcon />
         </button>
       )}
-      <h1 className="min-w-0 flex-1 truncate text-base font-semibold" title={fileName}>
-        {fileName}
-      </h1>
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pr-2 md:flex-col md:items-start md:justify-center md:gap-0">
+        <h1 className="max-w-full min-w-0 truncate text-base font-semibold" title={fileName}>
+          {fileName}
+        </h1>
+        {saveState && <SaveStatus state={saveState} />}
+      </div>
 
       <div
         role="toolbar"

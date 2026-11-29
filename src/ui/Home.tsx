@@ -1,9 +1,13 @@
 /**
- * Home screen (phase 7.1, a.ui-spec.md §2). PC: a drop zone with the import
- * button; phone: the button alone, full width. Recent files come in Phase 8.
+ * Home screen (phases 7.1 and 8.4, a.ui-spec.md §2). PC: a drop zone with the
+ * import button; phone: the button alone, full width. The recent files follow;
+ * without any, the import block is centred.
  */
 import type { ChangeEvent } from 'react';
+import type { DocumentSummary } from '@/storage/db';
 import { UploadIcon } from './icons';
+import { RecentFiles } from './RecentFiles';
+import { StorageBanner } from './StorageBanner';
 
 type HomeProps = {
   opening: boolean;
@@ -11,9 +15,23 @@ type HomeProps = {
   /** Files are being dragged over the window. */
   dragging: boolean;
   onFile: (file: File) => void;
+  /** False when nothing can be stored on this device. */
+  storageAvailable: boolean;
+  recent: readonly DocumentSummary[];
+  onOpenRecent: (id: string) => void;
+  onDelete: (id: string) => void;
 };
 
-export function Home({ opening, error, dragging, onFile }: HomeProps) {
+export function Home({
+  opening,
+  error,
+  dragging,
+  onFile,
+  storageAvailable,
+  recent,
+  onOpenRecent,
+  onDelete,
+}: HomeProps) {
   function onChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -29,7 +47,13 @@ export function Home({ opening, error, dragging, onFile }: HomeProps) {
         </h1>
       </header>
 
-      <main className="flex flex-1 flex-col items-center justify-center p-4">
+      {!storageAvailable && <StorageBanner />}
+
+      <main
+        className={`flex flex-1 flex-col items-center p-4 ${
+          recent.length > 0 ? 'md:pt-8' : 'justify-center'
+        }`}
+      >
         <div
           data-testid="drop-zone"
           data-dragging={dragging ? '' : undefined}
@@ -69,6 +93,10 @@ export function Home({ opening, error, dragging, onFile }: HomeProps) {
           <p role="alert" className="mt-4 max-w-md text-center text-danger">
             {error}
           </p>
+        )}
+
+        {recent.length > 0 && (
+          <RecentFiles files={recent} busy={opening} onOpen={onOpenRecent} onDelete={onDelete} />
         )}
       </main>
     </div>

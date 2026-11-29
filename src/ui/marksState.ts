@@ -43,15 +43,6 @@ export function initialMarksState(doc: Pick<DocModel, 'paragraphs'>): MarksState
   return { marks, history: [], highlightsMade: 0 };
 }
 
-/** Highlighted words: the even units (D-16 counter). */
-export function countMarkedWords(marks: Marks): number {
-  let count = 0;
-  for (const units of marks.values()) {
-    for (const unit of units) if (unit % 2 === 0) count += 1;
-  }
-  return count;
-}
-
 function withUnits(
   marks: Map<number, readonly number[]>,
   paragraphIndex: number,

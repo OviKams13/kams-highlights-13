@@ -33,6 +33,15 @@ export function mergeRanges(ranges: readonly (readonly [number, number])[]): Cha
   return merged;
 }
 
+/** Highlighted words of a whole document (units per paragraph): the even units. */
+export function countMarkedWords(marks: ReadonlyMap<number, readonly number[]>): number {
+  let count = 0;
+  for (const units of marks.values()) {
+    for (const unit of units) if (unit % 2 === 0) count += 1;
+  }
+  return count;
+}
+
 /** True when one merged range covers the whole span (merged ranges never touch). */
 function covered(merged: readonly CharRange[], span: Span): boolean {
   // Binary search for the last range that starts at or before span.start.

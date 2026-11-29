@@ -1,15 +1,16 @@
 /**
  * Editor screen (a.ui-spec.md §3): toolbar, page and hint. Highlight mode is
- * always on (D-12). Marks live in memory only until Phase 8 saves them.
+ * always on (D-12). Saving is done by the caller, through `onStateChange`.
  *
  * Give it `key={doc.id}`: the marks and the Undo stack belong to one document.
  */
 import { useCallback, useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { countMarkedWords } from '@/core/marks';
 import { exportDocx } from '@/docx/export';
 import type { DocModel } from '@/docx/types';
+import type { SaveState } from '@/storage/autosave';
 import { deliverFile } from './deliverFile';
 import {
-  countMarkedWords,
   initialMarksState,
   type Marks,
   marksReducer,
@@ -17,6 +18,7 @@ import {
   type ToggleTarget,
 } from './marksState';
 import { Page } from './Page';
+import { StorageBanner } from './StorageBanner';
 import { Toast, type ToastMessage } from './Toast';
 import { Toolbar } from './Toolbar';
 
@@ -36,9 +38,18 @@ type EditorProps = {
   /** The marks that are now in a downloaded or shared file. */
   onExported?: (marks: Marks) => void;
   onBack?: () => void;
+  /** Whether the highlights are saved on the device; without it, nothing is shown. */
+  saveState?: SaveState;
 };
 
-export function Editor({ doc, initialState, onStateChange, onExported, onBack }: EditorProps) {
+export function Editor({
+  doc,
+  initialState,
+  onStateChange,
+  onExported,
+  onBack,
+  saveState,
+}: EditorProps) {
   const [state, dispatch] = useReducer(
     marksReducer,
     doc,
@@ -107,7 +118,9 @@ export function Editor({ doc, initialState, onStateChange, onExported, onBack }:
         }}
         onDownload={exporting ? undefined : download}
         onBack={onBack}
+        saveState={saveState}
       />
+      {saveState === 'unavailable' && <StorageBanner />}
       <main className="px-1 pt-2 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-6 md:pb-8">
         <Page doc={doc} marks={marks} onToggle={toggle} />
         {highlightsMade < HINT_LIMIT && (
