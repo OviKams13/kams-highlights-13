@@ -208,3 +208,29 @@ describe('without storage (8.5)', () => {
     expect(sessions.hasUnsaved()).toBe(false);
   });
 });
+
+describe('persistent storage (9.1)', () => {
+  it('is asked for once, when a document is stored', async () => {
+    const keep = vi.fn(async () => false);
+    const sessions = createSessions(undefined, keep);
+    await sessions.list();
+    expect(keep).not.toHaveBeenCalled();
+
+    const doc = await openFile();
+    await sessions.open(doc);
+    await sessions.open(doc);
+    expect(keep).toHaveBeenCalledOnce();
+  });
+
+  it('is not asked for when nothing can be stored', async () => {
+    const keep = vi.fn(async () => true);
+    const sessions = createSessions(nothing, keep);
+    await sessions.open(await openFile());
+    expect(keep).not.toHaveBeenCalled();
+  });
+
+  it('does not delay the document while the browser has not answered', async () => {
+    const sessions = createSessions(undefined, () => new Promise<boolean>(() => {}));
+    expect((await sessions.open(await openFile())).marks).toEqual(marks([0, [0]]));
+  });
+});

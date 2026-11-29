@@ -2,19 +2,23 @@
  * The two screens and the way between them (phase 7.3). Opening a document adds
  * a browser history entry, so the phone's or browser's Back goes home instead of
  * leaving the app, and Forward returns to the document. The highlights are saved
- * on the device as they are made (phase 8, ./sessions.ts).
+ * on the device as they are made (phase 8, ./sessions.ts). Files also arrive
+ * from the system, and new versions of the app are offered here (phase 9).
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { DocxOpenError, openDocx } from '@/docx/open';
 import type { DocModel } from '@/docx/types';
+import { receiveExternalFiles } from '@/pwa/externalFiles';
 import type { DocumentSummary } from '@/storage/db';
 import { Editor } from '@/ui/Editor';
 import { Home } from '@/ui/Home';
 import type { Marks, MarksState } from '@/ui/marksState';
 import { useFileDrop } from '@/ui/useFileDrop';
 import { createSessions } from './sessions';
+import { UpdatePrompt } from './UpdatePrompt';
 
 const OPEN_ERROR = 'This file could not be opened. In WPS, use "Save as" → .docx, then import it.';
+const RECEIVE_ERROR = 'The file did not arrive. Use "Import a .docx" to choose it.';
 const RECENT_ERROR = 'This file could not be opened from this device. Import it again.';
 const DELETE_ERROR = 'This file could not be deleted from this device.';
 
@@ -46,11 +50,14 @@ export function App() {
         const opened = await load();
         const state = await sessions.open(opened);
         setCurrent({ doc: opened, state });
-        window.history.pushState(EDITOR_ENTRY, '');
+        // A file from the system can replace the one in the editor: one entry only.
+        if (!isEditorEntry(window.history.state)) window.history.pushState(EDITOR_ENTRY, '');
         setEditing(true);
       } catch (cause) {
         console.warn(cause);
         setError(cause instanceof DocxOpenError ? cause.message : fallbackError);
+        // The message is on Home.
+        if (isEditorEntry(window.history.state)) window.history.back();
       } finally {
         setOpening(false);
       }
@@ -94,6 +101,11 @@ export function App() {
     // After a reload, the browser may still be on an editor entry: no document is open.
     if (isEditorEntry(window.history.state)) window.history.replaceState(null, '');
   }, []);
+
+  // "Open with" and Share. After the effect above, which cleans the history entry.
+  useEffect(() => {
+    receiveExternalFiles({ onFile: openFile, onFailure: () => setError(RECEIVE_ERROR) });
+  }, [openFile]);
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -141,30 +153,31 @@ export function App() {
     [sessions, doc],
   );
 
-  if (showEditor) {
-    return (
-      <Editor
-        key={current.doc.id}
-        doc={current.doc}
-        initialState={current.state}
-        onStateChange={keep}
-        onExported={(marks: Marks) => sessions.exported(current.doc.id, marks)}
-        onBack={() => window.history.back()}
-        saveState={saveState}
-      />
-    );
-  }
-
   return (
-    <Home
-      opening={opening}
-      error={error}
-      dragging={dragging}
-      onFile={openFile}
-      storageAvailable={storageAvailable}
-      recent={recent}
-      onOpenRecent={(id) => void show(() => sessions.load(id), RECENT_ERROR)}
-      onDelete={(id) => void remove(id)}
-    />
+    <>
+      {showEditor ? (
+        <Editor
+          key={current.doc.id}
+          doc={current.doc}
+          initialState={current.state}
+          onStateChange={keep}
+          onExported={(marks: Marks) => sessions.exported(current.doc.id, marks)}
+          onBack={() => window.history.back()}
+          saveState={saveState}
+        />
+      ) : (
+        <Home
+          opening={opening}
+          error={error}
+          dragging={dragging}
+          onFile={openFile}
+          storageAvailable={storageAvailable}
+          recent={recent}
+          onOpenRecent={(id) => void show(() => sessions.load(id), RECENT_ERROR)}
+          onDelete={(id) => void remove(id)}
+        />
+      )}
+      <UpdatePrompt beforeReload={sessions.flush} />
+    </>
   );
 }
