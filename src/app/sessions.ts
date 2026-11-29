@@ -20,6 +20,7 @@ import {
   openDatabase,
   saveParagraphs,
 } from '@/storage/db';
+import { requestPersistence } from '@/storage/persist';
 import {
   newDocumentRecord,
   rangesToStore,
@@ -53,10 +54,14 @@ export function sameMarks(a: Marks, b: Marks): boolean {
 
 export type Sessions = ReturnType<typeof createSessions>;
 
-export function createSessions(openStorage: () => Promise<Database | null> = openDatabase) {
+export function createSessions(
+  openStorage: () => Promise<Database | null> = openDatabase,
+  keepStorage: () => Promise<boolean> = requestPersistence,
+) {
   const sessions = new Map<string, Session>();
   const listeners = new Set<() => void>();
   let database: Promise<Database | null> | undefined;
+  let persistence: Promise<boolean> | undefined;
   /** False once the database is known to be unusable. */
   let available = true;
 
@@ -124,6 +129,8 @@ export function createSessions(openStorage: () => Promise<Database | null> = ope
       let session = sessions.get(doc.id);
       await session?.autosave?.flush();
       const stored = db ? await store(db, doc) : undefined;
+      // Once, when there is something to protect. Not awaited: Firefox asks the user.
+      if (stored) persistence ??= keepStorage();
 
       if (!session) {
         const state = stored
