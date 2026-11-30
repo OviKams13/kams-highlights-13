@@ -10,6 +10,8 @@ import { countHighlightedWords, DEFAULT_PEN, type MarkStyle } from '@/core/marks
 import { exportDocx } from '@/docx/export';
 import type { DocModel } from '@/docx/types';
 import type { SaveState } from '@/storage/autosave';
+import { clipboardContent } from './clipboardContent';
+import { copyToClipboard } from './copyToClipboard';
 import { deliverFile } from './deliverFile';
 import {
   initialMarksState,
@@ -30,6 +32,8 @@ const CLEAR_QUESTION =
 const HINT_LIMIT = 3;
 
 const DOWNLOAD_ERROR = 'The file could not be created. Your highlights are still here.';
+const COPY_DONE = 'Copied to the clipboard';
+const COPY_ERROR = 'The text could not be copied. Use Download instead.';
 
 type EditorProps = {
   doc: DocModel;
@@ -68,14 +72,32 @@ export function Editor({
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const hideToast = useCallback(() => setToast(null), []);
+  const [copying, setCopying] = useState(false);
 
   // Before the next event: leaving the editor right after a tap keeps that tap.
   useLayoutEffect(() => onStateChange?.(state), [state, onStateChange]);
 
+  function show(text: string, error?: boolean) {
+    setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text, error }));
+  }
+
+  // A copy is not a file: it does not count as exported (`onExported`).
+  async function copy() {
+    setCopying(true);
+    try {
+      // Nothing is awaited before the write: it has to follow the tap closely.
+      await copyToClipboard(clipboardContent(doc, marks));
+      show(COPY_DONE);
+    } catch (error) {
+      console.error(error);
+      show(COPY_ERROR, true);
+    } finally {
+      setCopying(false);
+    }
+  }
+
   async function download() {
     setExporting(true);
-    const show = (text: string, error?: boolean) =>
-      setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text, error }));
     try {
       const file = await exportDocx(doc, marks);
       const delivery = await deliverFile(file);
@@ -132,6 +154,7 @@ export function Editor({
         onClear={() => {
           if (window.confirm(CLEAR_QUESTION)) dispatch({ type: 'clear' });
         }}
+        onCopy={copying ? undefined : copy}
         onDownload={exporting ? undefined : download}
         onBack={onBack}
         saveState={saveState}

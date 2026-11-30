@@ -31,8 +31,11 @@ export function elementChildren(parent: Element): Element[] {
 /** First `w:<local>` child of `parent`, or undefined. */
 export function wChild(parent: Element | null | undefined, local: string): Element | undefined {
   if (!parent) return undefined;
-  for (const child of Array.from(parent.children)) {
-    if (isW(child, local)) return child;
+  // No array is made: this is called many times for every run of a document.
+  for (let child = parent.firstElementChild; child; child = child.nextElementSibling) {
+    // Typed as Node, or a failed type guard would narrow `child` to `never`.
+    const node: Node = child;
+    if (isW(node, local)) return node;
   }
   return undefined;
 }
