@@ -27,7 +27,8 @@ export const STYLES_PART = 'word/styles.xml';
 export const NUMBERING_PART = 'word/numbering.xml';
 export const THEME_PART = 'word/theme/theme1.xml';
 
-export type DocxOpenErrorCode = 'legacy-format' | 'not-zip' | 'no-document' | 'bad-xml';
+export type DocxOpenErrorCode =
+  'legacy-format' | 'not-zip' | 'no-document' | 'bad-xml' | 'empty-paste';
 
 const MESSAGES: Record<DocxOpenErrorCode, string> = {
   'legacy-format':
@@ -36,6 +37,7 @@ const MESSAGES: Record<DocxOpenErrorCode, string> = {
   'no-document':
     'This file has no Word document inside (word/document.xml is missing). In WPS, use "Save as" → .docx.',
   'bad-xml': 'This .docx is damaged: its text could not be read. Try saving it again from WPS.',
+  'empty-paste': 'There is no text to paste. Copy some text first, then paste it here.',
 };
 
 /** A file that cannot be opened, with a message for the user. */

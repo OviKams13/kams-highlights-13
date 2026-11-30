@@ -6,7 +6,7 @@
  * (so 16 pt body text shows at 17 px). Relative sizes are kept.
  */
 import type { CSSProperties } from 'react';
-import type { HighlightColor, MarkStyle } from '@/core/marks';
+import { HIGHLIGHT_HEX, type HighlightColor, type MarkStyle } from '@/core/marks';
 import type { ParagraphProps, RunFormat, RunView } from '@/docx/types';
 
 /** Used when neither the run nor the styles give a size (WPS "five" size). */
@@ -24,24 +24,7 @@ export function fontStack(family: string | undefined): string {
 }
 
 /** Word highlight colour names (ECMA-376 ST_HighlightColor). */
-export const HIGHLIGHT_COLORS: Readonly<Record<string, string>> = {
-  black: '#000000',
-  blue: '#0000ff',
-  cyan: '#00ffff',
-  darkBlue: '#000080',
-  darkCyan: '#008080',
-  darkGray: '#808080',
-  darkGreen: '#008000',
-  darkMagenta: '#800080',
-  darkRed: '#800000',
-  darkYellow: '#808000',
-  green: '#00ff00',
-  lightGray: '#c0c0c0',
-  magenta: '#ff00ff',
-  red: '#ff0000',
-  white: '#ffffff',
-  yellow: '#ffff00',
-};
+export const HIGHLIGHT_COLORS = HIGHLIGHT_HEX;
 
 /** The CSS colour of a highlight name; an unknown name shows as Dark Yellow. */
 export function highlightCss(color: HighlightColor): string {

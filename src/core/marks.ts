@@ -142,6 +142,26 @@ export type MarkStyle = {
 export const DARK_YELLOW: HighlightColor = 'darkYellow';
 export const RED: HighlightColor = 'red';
 
+/** Every highlight colour of WordprocessingML, as `#rrggbb`. */
+export const HIGHLIGHT_HEX: Readonly<Record<string, string>> = Object.freeze({
+  black: '#000000',
+  blue: '#0000ff',
+  cyan: '#00ffff',
+  darkBlue: '#000080',
+  darkCyan: '#008080',
+  darkGray: '#808080',
+  darkGreen: '#008000',
+  darkMagenta: '#800080',
+  darkRed: '#800000',
+  darkYellow: '#808000',
+  green: '#00ff00',
+  lightGray: '#c0c0c0',
+  magenta: '#ff00ff',
+  red: '#ff0000',
+  white: '#ffffff',
+  yellow: '#ffff00',
+});
+
 /** The colours of the pencil (V2 palette). */
 export const PEN_COLORS: readonly HighlightColor[] = [DARK_YELLOW, RED];
 

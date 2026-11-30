@@ -1,11 +1,13 @@
 /**
- * Home screen (phases 7.1 and 8.4, a.ui-spec.md §2). PC: a drop zone with the
- * import button; phone: the button alone, full width. The recent files follow;
- * without any, the import block is centred.
+ * Home screen (phases 7.1, 8.4 and 12.1, a.ui-spec.md §2). PC: a drop zone with
+ * the import button; phone: the button alone, full width. Then the paste box and
+ * the recent files; without any, the import and paste blocks are centred.
  */
 import type { ChangeEvent } from 'react';
+import type { Clipboard } from '@/docx/paste';
 import type { DocumentSummary } from '@/storage/db';
 import { UploadIcon } from './icons';
+import { PasteZone } from './PasteZone';
 import { RecentFiles } from './RecentFiles';
 import { StorageBanner } from './StorageBanner';
 
@@ -15,6 +17,7 @@ type HomeProps = {
   /** Files are being dragged over the window. */
   dragging: boolean;
   onFile: (file: File) => void;
+  onPaste: (clipboard: Clipboard) => void;
   /** False when nothing can be stored on this device. */
   storageAvailable: boolean;
   recent: readonly DocumentSummary[];
@@ -27,6 +30,7 @@ export function Home({
   error,
   dragging,
   onFile,
+  onPaste,
   storageAvailable,
   recent,
   onOpenRecent,
@@ -88,6 +92,8 @@ export function Home({
           </label>
           <p className="text-sm text-muted">Save your text as .docx in WPS first.</p>
         </div>
+
+        <PasteZone disabled={opening} onPaste={onPaste} />
 
         {error && (
           <p role="alert" className="mt-4 max-w-md text-center text-danger">

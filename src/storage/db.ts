@@ -25,6 +25,8 @@ export type DocumentRow = {
   size: number;
   /** The original bytes, never modified: needed to export again. */
   file: Blob;
+  /** 'paste' (phase 12): `file` was made by the app. Absent for an imported file. */
+  origin?: 'paste';
   tokenizerVersion: number;
   /** Paragraphs with at least one word. */
   paragraphCount: number;

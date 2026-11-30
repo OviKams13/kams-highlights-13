@@ -9,6 +9,8 @@ import type { NumberingTable, StyleTable } from './format';
 export type DocModel = {
   /** SHA-256 of the file bytes, lowercase hex (= documents.id in IndexedDB). */
   id: string;
+  /** 'paste' for pasted text (phase 12): it has no original file to keep. */
+  origin?: 'paste';
   /** Original file name, e.g. `answer.docx`. */
   name: string;
   /** Size of the file in bytes. */

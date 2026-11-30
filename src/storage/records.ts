@@ -59,6 +59,7 @@ export function newDocumentRecord(
     importedAt: now,
     updatedAt: now,
     lastOpenedAt: now,
+    ...(doc.origin && { origin: doc.origin }),
   };
   const ranges = new Map(Array.from(marks, ([index, paragraph]) => [index, paragraph.ranges]));
   return { row, ranges };
