@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { markStyle } from '@/core/marks';
+import { docMarks } from '@/core/testing';
 import { openDocx } from '@/docx/open';
 import { documentXml, makeDocx } from '@/docx/testing';
 import { Editor } from './Editor';
@@ -190,8 +192,8 @@ describe('Download', () => {
     await screen.findByText('Downloaded answer_highlighted.docx');
     expect(files.map((file) => file.name)).toEqual(['answer_highlighted.docx']);
     const exported = await openDocx(files[0]!, files[0]!.name);
-    expect(initialMarksState(exported).marks).toEqual(new Map([[0, [0, 1, 2, 4]]]));
-    expect(onExported).toHaveBeenCalledWith(new Map([[0, [0, 1, 2, 4]]]));
+    expect(initialMarksState(exported).marks).toEqual(docMarks([0, [0, 1, 2, 4]]));
+    expect(onExported).toHaveBeenCalledWith(docMarks([0, [0, 1, 2, 4]]));
     await waitFor(() => expect(button().disabled).toBe(false));
   });
 
@@ -211,29 +213,71 @@ describe('Download', () => {
 
 describe('formatting of a unit', () => {
   const BODY = p(
-    run('Engin', '<w:b/><w:color w:val="FF0000"/>'),
-    run('eering', '<w:i/>'),
+    run('Engin', '<w:sz w:val="40"/><w:color w:val="FF0000"/>'),
+    run('eering', '<w:sz w:val="20"/>'),
     run(' now', '<w:highlight w:val="yellow"/>'),
   );
+  /** The `<mark>` around an element, and its colour name. */
+  const markOf = (element: Element) => element.closest('mark')?.getAttribute('data-color') ?? null;
 
   it('keeps each run formatting inside a word cut over two runs', async () => {
     await renderEditor(BODY);
     const [first, second] = Array.from(word('Engineering').children) as HTMLElement[];
     expect(first!.textContent).toBe('Engin');
-    expect(first!.style.fontWeight).toBe('700');
+    expect(first!.style.fontSize).toBe('calc(20 * var(--doc-scale))');
     expect(first!.style.color).toBe('rgb(255, 0, 0)');
     expect(second!.textContent).toBe('eering');
-    expect(second!.style.fontStyle).toBe('italic');
-    expect(second!.style.fontWeight).toBe('');
+    expect(second!.style.fontSize).toBe('calc(10 * var(--doc-scale))');
+    expect(second!.style.color).toBe('');
   });
 
-  it('shows black on Dark Yellow instead of the text colour and the other highlight', async () => {
+  it('V2: a direct bold or italic on part of a word marks the whole word', async () => {
+    await renderEditor(p(run('Engin', '<w:b/>'), run('eering', '<w:i/>'), run(' now')));
+    expect(pressed(word('Engineering'))).toBe('true');
+    for (const piece of Array.from(word('Engineering').children) as HTMLElement[]) {
+      expect([piece.style.fontWeight, piece.style.fontStyle]).toEqual(['700', 'italic']);
+    }
+    expect(pressed(word('now'))).toBe('false');
+  });
+
+  it('shows any highlight colour of the file as a mark, and black on Dark Yellow', async () => {
     await renderEditor(BODY);
-    expect(word('now').style.backgroundColor).toBe('rgb(255, 255, 0)');
-    tap(word('now'));
+    expect(markOf(word('now'))).toBe('yellow');
+    expect(pressed(word('now'))).toBe('true');
+    expect(counter()).toBe('1 word');
+    tap(word('now')); // the Dark Yellow pen replaces yellow
     tap(word('Engineering'));
+    expect(markOf(word('now'))).toBe('darkYellow');
     expect(word('now').style.backgroundColor).toBe('');
     expect((word('Engineering').firstElementChild as HTMLElement).style.color).toBe('');
+    const mark = word('now').closest('mark')!;
+    expect([mark.style.backgroundColor, mark.style.color]).toEqual([
+      'rgb(128, 128, 0)',
+      'rgb(0, 0, 0)',
+    ]);
+  });
+
+  it('shows the text outside the words as the export writes it (a bold label colon)', async () => {
+    await renderEditor(p(run('Name:', '<w:b/>'), run(' John')));
+    const colon = () => gap('Name', 'John').firstElementChild as HTMLElement;
+    expect(colon().textContent).toBe(':');
+    expect(colon().style.fontWeight).toBe('700');
+
+    // Bold taken off "Name": the colon follows.
+    tap(screen.getByRole('button', { name: 'Dark Yellow highlight' }));
+    tap(screen.getByRole('button', { name: 'Bold' }));
+    tap(word('Name'));
+    expect(word('Name').style.fontWeight).toBe('');
+    expect(colon().style.fontWeight).toBe('');
+  });
+
+  it('shows white text on a black highlight', async () => {
+    const { container } = await renderEditor(p(run('dark', '<w:highlight w:val="black"/>')));
+    const mark = container.querySelector<HTMLElement>('mark.hl-mark')!;
+    expect([mark.style.backgroundColor, mark.style.color]).toEqual([
+      'rgb(0, 0, 0)',
+      'rgb(255, 255, 255)',
+    ]);
   });
 
   it('keeps the whole paragraph text, spaces and punctuation included', async () => {
@@ -301,7 +345,9 @@ describe('Clear all', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { container } = await renderEditor(BODY);
     tap(clearButton());
-    expect(confirm).toHaveBeenCalledWith('Remove all highlights from this document?');
+    expect(confirm).toHaveBeenCalledWith(
+      'Remove all highlights, bold, underline and italic from this document? You can undo it.',
+    );
     expect(marksIn(container)).toEqual(['one two', 'three']);
   });
 
@@ -338,6 +384,134 @@ describe('hint', () => {
     expect(hint()).not.toBeNull();
     tap(word('excited'));
     expect(hint()).toBeNull();
+  });
+});
+
+describe('the pen (phase 11.4)', () => {
+  const penButton = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  const colourOf = (element: Element) =>
+    element.closest('mark')?.getAttribute('data-color') ?? null;
+  const weight = (element: HTMLElement) => element.style.fontWeight;
+
+  it('starts with Dark Yellow alone', async () => {
+    await renderEditor();
+    expect(screen.getByRole('group', { name: 'Pen' })).toBeTruthy();
+    expect(pressed(penButton('Dark Yellow highlight'))).toBe('true');
+    for (const name of ['Red highlight', 'Bold', 'Underline', 'Italic']) {
+      expect(pressed(penButton(name))).toBe('false');
+    }
+  });
+
+  it('chooses one colour at a time, and no colour when the chosen one is tapped again', async () => {
+    const onPenChange = vi.fn();
+    const doc = await open(PHRASE);
+    render(<Editor doc={doc} onPenChange={onPenChange} />);
+    tap(penButton('Red highlight'));
+    expect(pressed(penButton('Red highlight'))).toBe('true');
+    expect(pressed(penButton('Dark Yellow highlight'))).toBe('false');
+    expect(onPenChange).toHaveBeenLastCalledWith(markStyle({ highlightColor: 'red' }));
+    tap(penButton('Red highlight'));
+    expect(onPenChange).toHaveBeenLastCalledWith(markStyle());
+  });
+
+  it('gives a word the whole combination, and takes it away on a second tap', async () => {
+    const { container } = await renderEditor();
+    tap(penButton('Red highlight'));
+    tap(penButton('Bold'));
+    tap(penButton('Underline'));
+    tap(word('pleased'));
+    expect(marksIn(container)).toEqual(['pleased']);
+    expect(colourOf(word('pleased'))).toBe('red');
+    expect(weight(word('pleased'))).toBe('700');
+    expect(word('pleased').style.textDecorationLine).toBe('underline');
+    expect(counter()).toBe('1 word');
+
+    tap(word('pleased'));
+    expect(marksIn(container)).toEqual([]);
+    expect(weight(word('pleased'))).toBe('');
+    expect(pressed(word('pleased'))).toBe('false');
+  });
+
+  it('adds to what a word has, and replaces its colour', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased')); // Dark Yellow
+    tap(penButton('Dark Yellow highlight')); // no colour
+    tap(penButton('Bold'));
+    tap(word('pleased')); // + bold
+    expect(colourOf(word('pleased'))).toBe('darkYellow');
+    expect(weight(word('pleased'))).toBe('700');
+
+    tap(penButton('Bold'));
+    tap(penButton('Red highlight'));
+    tap(word('pleased')); // red replaces Dark Yellow, bold stays
+    expect(colourOf(word('pleased'))).toBe('red');
+    expect(weight(word('pleased'))).toBe('700');
+    expect(marksIn(container)).toEqual(['pleased']);
+  });
+
+  it('bold alone is a mark without a highlight, not counted as a highlighted word', async () => {
+    const { container } = await renderEditor();
+    tap(penButton('Dark Yellow highlight'));
+    tap(penButton('Bold'));
+    tap(word('and'));
+    expect(pressed(word('and'))).toBe('true');
+    expect(weight(word('and'))).toBe('700');
+    expect(marksIn(container)).toEqual([]);
+    expect(counter()).toBe('0 words');
+  });
+
+  it('a gap is tappable only when both words have the whole pen', async () => {
+    const { container } = await renderEditor();
+    tap(word('pleased'));
+    tap(word('and'));
+    tap(penButton('Red highlight'));
+    expect(tappable(gap('pleased', 'and'))).toBe(false);
+    tap(gap('pleased', 'and'));
+    expect(marksIn(container)).toEqual(['pleased', 'and']);
+
+    tap(penButton('Dark Yellow highlight'));
+    expect(tappable(gap('pleased', 'and'))).toBe(true);
+    tap(gap('pleased', 'and'));
+    expect(marksIn(container)).toEqual(['pleased and']);
+
+    // A red word splits the Dark Yellow join.
+    tap(penButton('Red highlight'));
+    tap(word('and'));
+    expect(marksIn(container)).toEqual(['pleased', 'and']);
+    expect(colourOf(word('and'))).toBe('red');
+  });
+
+  it('Undo brings back the exact previous style', async () => {
+    await renderEditor();
+    tap(word('pleased'));
+    tap(penButton('Red highlight'));
+    tap(penButton('Italic'));
+    tap(word('pleased'));
+    expect(colourOf(word('pleased'))).toBe('red');
+    tap(undoButton());
+    expect(colourOf(word('pleased'))).toBe('darkYellow');
+    expect(word('pleased').style.fontStyle).toBe('');
+  });
+
+  it('starts with the pen it is given', async () => {
+    const doc = await open(PHRASE);
+    render(<Editor doc={doc} initialPen={markStyle({ italic: true })} />);
+    expect(pressed(penButton('Italic'))).toBe('true');
+    expect(pressed(penButton('Dark Yellow highlight'))).toBe('false');
+  });
+
+  it('downloads the styles', async () => {
+    const files = catchDownloads();
+    await renderEditor();
+    tap(penButton('Red highlight'));
+    tap(penButton('Bold'));
+    tap(word('pleased'));
+    tap(screen.getByRole('button', { name: 'Download' }));
+    await screen.findByText('Downloaded answer_highlighted.docx');
+    const exported = await openDocx(files[0]!, files[0]!.name);
+    expect(initialMarksState(exported).marks).toEqual(
+      new Map([[0, new Map([[2, markStyle({ highlightColor: 'red', bold: true })]])]]),
+    );
   });
 });
 

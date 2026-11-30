@@ -6,6 +6,7 @@
  * from the system, and new versions of the app are offered here (phase 9).
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { DEFAULT_PEN, type MarkStyle } from '@/core/marks';
 import { DocxOpenError, openDocx } from '@/docx/open';
 import type { DocModel } from '@/docx/types';
 import { receiveExternalFiles } from '@/pwa/externalFiles';
@@ -36,6 +37,8 @@ export function App() {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<DocumentSummary[]>([]);
+  /** The last pen used, for the next document (memory only). */
+  const [pen, setPen] = useState<MarkStyle>(DEFAULT_PEN);
 
   const doc = current?.doc;
   const showEditor = editing && current !== null;
@@ -164,6 +167,8 @@ export function App() {
           onExported={(marks: Marks) => sessions.exported(current.doc.id, marks)}
           onBack={() => window.history.back()}
           saveState={saveState}
+          initialPen={pen}
+          onPenChange={setPen}
         />
       ) : (
         <Home

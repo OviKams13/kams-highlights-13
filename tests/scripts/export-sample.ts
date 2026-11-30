@@ -41,8 +41,8 @@ const { window } = new JSDOM('');
 globalThis.DOMParser = window.DOMParser;
 globalThis.XMLSerializer = window.XMLSerializer;
 
-const { joinableFromGaps, toggleMark } = await import('../../src/core/units.ts');
-const { rangesFromUnits } = await import('../../src/core/marks.ts');
+const { joinableFromGaps } = await import('../../src/core/units.ts');
+const { DEFAULT_PEN, rangesFromStyledUnits, tapUnit } = await import('../../src/core/marks.ts');
 const { openDocx } = await import('../../src/docx/open.ts');
 const { readDocumentMarks } = await import('../../src/docx/read-marks.ts');
 const { exportDocx } = await import('../../src/docx/export.ts');
@@ -74,16 +74,17 @@ const found = doc.paragraphs
   .find((candidate) => candidate.match);
 if (!found) throw new Error(`"${FIRST} ${SECOND}" is not in ${SOURCE_NAME}.`);
 
-// Same rules as a tap in the app: the two words first, then the gap between them.
+// Same rules as a tap in the app with the default pen (Dark Yellow): the two words
+// first, then the gap between them.
 const { paragraph, i } = found;
 const joinable = joinableFromGaps(paragraph.gaps);
-let units = marks.get(paragraph.index) ?? [];
+let units = marks.get(paragraph.index) ?? new Map();
 for (const unit of [2 * i, 2 * i + 2, 2 * i + 1]) {
-  if (!units.includes(unit)) {
-    units = toggleMark(units, unit, paragraph.words.length, joinable);
+  if (!units.get(unit)?.highlightColor) {
+    units = tapUnit(units, unit, DEFAULT_PEN, paragraph.words.length, joinable);
   }
 }
-if (!units.includes(2 * i + 1)) throw new Error(`"${FIRST}" and "${SECOND}" cannot be joined.`);
+if (!units.has(2 * i + 1)) throw new Error(`"${FIRST}" and "${SECOND}" cannot be joined.`);
 marks.set(paragraph.index, units);
 
 const file = await exportDocx(doc, marks);
@@ -93,8 +94,8 @@ writeFileSync(outPath, new Uint8Array(await file.arrayBuffer()));
 // Read the written file again and show what is highlighted in that paragraph.
 const written = await openDocx(readFileSync(outPath), file.name);
 const result = written.paragraphs[paragraph.index]!;
-const saved = readDocumentMarks(written).get(paragraph.index)?.units ?? [];
-const highlighted = rangesFromUnits(saved, result.words, result.gaps).map(([start, end]) =>
+const saved = readDocumentMarks(written).get(paragraph.index)?.units ?? new Map();
+const highlighted = rangesFromStyledUnits(saved, result.words, result.gaps).map(({ start, end }) =>
   result.text.slice(start, end),
 );
 if (!highlighted.some((text) => text.includes(`${FIRST} ${SECOND}`))) {

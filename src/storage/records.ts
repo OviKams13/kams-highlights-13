@@ -1,8 +1,14 @@
 /**
  * Between the open document and its database rows: pure functions.
- * Highlights are stored as character ranges (D-07) and used as units.
+ * Marks are stored as styled character ranges (D-07, phase 11) and used as units.
  */
-import { type CharRange, countMarkedWords, rangesFromUnits, unitsFromRanges } from '@/core/marks';
+import {
+  countHighlightedWords,
+  rangesFromStyledUnits,
+  type StyledRange,
+  type StyledUnits,
+  styledUnitsFromRanges,
+} from '@/core/marks';
 import { TOKENIZER_VERSION } from '@/core/tokenize';
 import { DOCX_MIME } from '@/docx/export';
 import { readDocumentMarks } from '@/docx/read-marks';
@@ -14,7 +20,9 @@ export const PREVIEW_LENGTH = 120;
 /** What the conversions need to know about a paragraph. */
 export type Tokenized = Pick<ParagraphModel, 'words' | 'gaps'>;
 
-type Units = ReadonlyMap<number, readonly number[]>;
+type Units = ReadonlyMap<number, StyledUnits>;
+
+const NO_MARKS: StyledUnits = new Map();
 
 /** The first characters of the text, on one line. */
 export function previewText(paragraphs: readonly Pick<ParagraphModel, 'text'>[]): string {
@@ -35,7 +43,7 @@ export function previewText(paragraphs: readonly Pick<ParagraphModel, 'text'>[])
 export function newDocumentRecord(
   doc: DocModel,
   now = Date.now(),
-): { row: DocumentRow; ranges: Map<number, CharRange[]> } {
+): { row: DocumentRow; ranges: Map<number, StyledRange[]> } {
   const marks = readDocumentMarks(doc);
   const units = new Map(Array.from(marks, ([index, paragraph]) => [index, paragraph.units]));
   const row: DocumentRow = {
@@ -46,7 +54,7 @@ export function newDocumentRecord(
     tokenizerVersion: TOKENIZER_VERSION,
     paragraphCount: doc.paragraphs.filter(({ words }) => words.length > 0).length,
     wordCount: doc.paragraphs.reduce((total, { words }) => total + words.length, 0),
-    markedWordCount: countMarkedWords(units),
+    markedWordCount: countHighlightedWords(units),
     preview: previewText(doc.paragraphs),
     importedAt: now,
     updatedAt: now,
@@ -56,33 +64,33 @@ export function newDocumentRecord(
   return { row, ranges };
 }
 
-/** Stored ranges → units per paragraph. Rows that mark no word are dropped. */
+/** Stored ranges → marks per paragraph. Rows that mark no word are dropped. */
 export function unitsFromStored(
   paragraphs: readonly Tokenized[],
   ranges: RangesByParagraph,
-): Map<number, number[]> {
-  const marks = new Map<number, number[]>();
+): Map<number, StyledUnits> {
+  const marks = new Map<number, StyledUnits>();
   for (const [index, paragraphRanges] of [...ranges].sort((a, b) => a[0] - b[0])) {
     const paragraph = paragraphs[index];
     if (!paragraph) continue;
-    const units = unitsFromRanges(paragraphRanges, paragraph.words, paragraph.gaps);
-    if (units.length > 0) marks.set(index, units);
+    const units = styledUnitsFromRanges(paragraphRanges, paragraph.words, paragraph.gaps);
+    if (units.size > 0) marks.set(index, units);
   }
   return marks;
 }
 
-/** Units → ranges for the paragraphs to write; no ranges means "delete the row". */
+/** Marks → ranges for the paragraphs to write; no ranges means "delete the row". */
 export function rangesToStore(
   paragraphs: readonly Tokenized[],
   marks: Units,
   indices: Iterable<number>,
-): Map<number, CharRange[]> {
-  const out = new Map<number, CharRange[]>();
+): Map<number, StyledRange[]> {
+  const out = new Map<number, StyledRange[]>();
   for (const index of indices) {
     const paragraph = paragraphs[index];
     if (!paragraph) continue;
-    const units = marks.get(index) ?? [];
-    out.set(index, rangesFromUnits(units, paragraph.words, paragraph.gaps));
+    const units = marks.get(index) ?? NO_MARKS;
+    out.set(index, rangesFromStyledUnits(units, paragraph.words, paragraph.gaps));
   }
   return out;
 }

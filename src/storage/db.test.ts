@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CharRange } from '@/core/marks';
+import { type CharRange, markStyle, type StyledRange } from '@/core/marks';
+import { styledRanges } from '@/core/testing';
 import {
   type Database,
   deleteDocument,
@@ -41,7 +42,22 @@ const row = (id: string, changes: Partial<DocumentRow> = {}): DocumentRow => ({
   ...changes,
 });
 
-const ranges = (...entries: [number, CharRange[]][]) => new Map(entries);
+/** Dark Yellow ranges per paragraph. */
+const ranges = (...entries: [number, CharRange[]][]) =>
+  new Map(entries.map(([index, plain]) => [index, styledRanges(plain)]));
+/** The row the database holds for Dark Yellow ranges (V1 field + V2 field). */
+const markRow = (
+  documentId: string,
+  paragraphIndex: number,
+  plain: CharRange[],
+  updatedAt: number,
+) => ({
+  documentId,
+  paragraphIndex,
+  ranges: plain,
+  styled: styledRanges(plain),
+  updatedAt,
+});
 const storedMarks = () => db.getAll('marks');
 
 describe('schema (8.1)', () => {
@@ -70,15 +86,35 @@ describe('import (8.2)', () => {
   it('stores a new file with the highlights it already contains', async () => {
     const found = await importDocument(db, row('a'), ranges([0, [[0, 5]]], [3, [[2, 4]]]));
 
-    expect([...found]).toEqual([
-      [0, [[0, 5]]],
-      [3, [[2, 4]]],
-    ]);
+    expect([...found]).toEqual([...ranges([0, [[0, 5]]], [3, [[2, 4]]])]);
     expect(await (await getDocument(db, 'a'))!.file.text()).toBe('abc');
     expect(await storedMarks()).toEqual([
-      { documentId: 'a', paragraphIndex: 0, ranges: [[0, 5]], updatedAt: 100 },
-      { documentId: 'a', paragraphIndex: 3, ranges: [[2, 4]], updatedAt: 100 },
+      markRow('a', 0, [[0, 5]], 100),
+      markRow('a', 3, [[2, 4]], 100),
     ]);
+  });
+
+  it('V2: stores the style of each range; `ranges` keeps only the highlighted ones', async () => {
+    const bold = markStyle({ bold: true });
+    const red = markStyle({ highlightColor: 'red', underline: true });
+    const styled: StyledRange[] = [
+      { start: 0, end: 3, style: bold },
+      { start: 4, end: 7, style: red },
+    ];
+    const found = await importDocument(db, row('a'), new Map([[0, styled]]));
+    expect(found.get(0)).toEqual(styled);
+    expect(await storedMarks()).toEqual([
+      { documentId: 'a', paragraphIndex: 0, ranges: [[4, 7]], styled, updatedAt: 100 },
+    ]);
+    // Read back from the database.
+    expect((await importDocument(db, row('a'), new Map())).get(0)).toEqual(styled);
+  });
+
+  it('reads a row written by V1 (no `styled`) as Dark Yellow', async () => {
+    await importDocument(db, row('a'), ranges());
+    await db.put('marks', { documentId: 'a', paragraphIndex: 2, ranges: [[0, 5]], updatedAt: 1 });
+    const found = await importDocument(db, row('a'), ranges());
+    expect([...found]).toEqual([...ranges([2, [[0, 5]]])]);
   });
 
   it('gives a known file its stored highlights, and updates its name and date', async () => {
@@ -88,7 +124,7 @@ describe('import (8.2)', () => {
     const again = row('a', { name: 'renamed.docx', lastOpenedAt: 300, markedWordCount: 9 });
     const found = await importDocument(db, again, ranges([0, [[0, 5]]]));
 
-    expect([...found]).toEqual([[1, [[0, 2]]]]);
+    expect([...found]).toEqual([...ranges([1, [[0, 2]]])]);
     expect(await getDocument(db, 'a')).toMatchObject({
       name: 'renamed.docx',
       lastOpenedAt: 300,
@@ -115,8 +151,8 @@ describe('saving (8.3)', () => {
     await saveParagraphs(db, 'a', ranges([0, []], [1, [[3, 6]]], [2, [[0, 1]]]), 2, 500);
 
     expect(await db.getAllFromIndex('marks', 'by-document', 'a')).toEqual([
-      { documentId: 'a', paragraphIndex: 1, ranges: [[3, 6]], updatedAt: 500 },
-      { documentId: 'a', paragraphIndex: 2, ranges: [[0, 1]], updatedAt: 500 },
+      markRow('a', 1, [[3, 6]], 500),
+      markRow('a', 2, [[0, 1]], 500),
     ]);
     expect(await getDocument(db, 'a')).toMatchObject({
       markedWordCount: 2,

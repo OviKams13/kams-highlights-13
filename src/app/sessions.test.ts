@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PEN, type MarkStyle, markStyle } from '@/core/marks';
+import { docMarks, styledRanges } from '@/core/testing';
 import { openDocx } from '@/docx/open';
 import { documentXml, makeDocx } from '@/docx/testing';
 import { type Database, openDatabase, saveParagraphs } from '@/storage/db';
@@ -29,13 +31,18 @@ afterEach(() => {
 
 type Doc = Awaited<ReturnType<typeof openFile>>;
 
-const tap = (state: MarksState, doc: Doc, paragraph: number, unit: number) =>
-  marksReducer(state, { type: 'toggle', paragraph: doc.paragraphs[paragraph]!, unit });
+const tap = (
+  state: MarksState,
+  doc: Doc,
+  paragraph: number,
+  unit: number,
+  pen: MarkStyle = DEFAULT_PEN,
+) => marksReducer(state, { type: 'toggle', paragraph: doc.paragraphs[paragraph]!, unit, pen });
 
 const rows = async () =>
   (await db.getAll('marks')).map(({ paragraphIndex, ranges }) => [paragraphIndex, ranges]);
 
-const marks = (...entries: [number, number[]][]) => new Map(entries);
+const marks = docMarks;
 
 /** A device that stores nothing (private window). */
 const nothing = () => Promise.resolve(null);
@@ -47,6 +54,30 @@ describe('comparing marks', () => {
     expect(sameMarks(marks([0, [0]]), marks([0, [2]]))).toBe(false);
     expect(sameMarks(marks([0, [0]]), marks())).toBe(false);
     expect(changedParagraphs(marks([0, [0]], [1, [2]]), marks([1, [2]], [4, [0]]))).toEqual([0, 4]);
+  });
+
+  it('V2: the same units with another style are a change', () => {
+    const red = new Map([[0, new Map([[0, markStyle({ highlightColor: 'red' })]])]]);
+    expect(sameMarks(marks([0, [0]]), red)).toBe(false);
+    expect(changedParagraphs(marks([0, [0]]), red)).toEqual([0]);
+  });
+});
+
+describe('saving styles (phase 11)', () => {
+  it('saves a change of style and reads it back after a reload', async () => {
+    const sessions = createSessions();
+    const doc = await openFile();
+    const pen = markStyle({ highlightColor: 'red', bold: true });
+    // "alpha" is Dark Yellow: the red pen replaces the colour and adds bold.
+    const state = tap(await sessions.open(doc), doc, 0, 0, pen);
+    sessions.update(doc.id, state);
+    await sessions.flush();
+    expect(await rows()).toEqual([[0, [[0, 5]]]]);
+    expect((await db.getAll('marks'))[0]!.styled).toEqual([{ start: 0, end: 5, style: pen }]);
+    expect((await sessions.list())[0]!.markedWordCount).toBe(1);
+
+    const reloaded = await createSessions().open(await openFile());
+    expect(reloaded.marks).toEqual(new Map([[0, new Map([[0, pen]])]]));
   });
 });
 
@@ -119,7 +150,7 @@ describe('saving on the device', () => {
     const sessions = createSessions();
     const doc = await openFile();
     await sessions.open(doc);
-    await saveParagraphs(db, doc.id, new Map([[1, [[6, 11]]]]), 2); // another tab
+    await saveParagraphs(db, doc.id, new Map([[1, styledRanges([[6, 11]])]]), 2); // another tab
 
     const state = await sessions.open(doc);
     expect(state.marks).toEqual(marks([0, [0]], [1, [2]]));

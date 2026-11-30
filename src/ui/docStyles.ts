@@ -6,6 +6,7 @@
  * (so 16 pt body text shows at 17 px). Relative sizes are kept.
  */
 import type { CSSProperties } from 'react';
+import type { HighlightColor, MarkStyle } from '@/core/marks';
 import type { ParagraphProps, RunFormat, RunView } from '@/docx/types';
 
 /** Used when neither the run nor the styles give a size (WPS "five" size). */
@@ -23,7 +24,7 @@ export function fontStack(family: string | undefined): string {
 }
 
 /** Word highlight colour names (ECMA-376 ST_HighlightColor). */
-const HIGHLIGHT_COLORS: Record<string, string> = {
+export const HIGHLIGHT_COLORS: Readonly<Record<string, string>> = {
   black: '#000000',
   blue: '#0000ff',
   cyan: '#00ffff',
@@ -42,22 +43,56 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
   yellow: '#ffff00',
 };
 
+/** The CSS colour of a highlight name; an unknown name shows as Dark Yellow. */
+export function highlightCss(color: HighlightColor): string {
+  return HIGHLIGHT_COLORS[color] ?? HIGHLIGHT_COLORS.darkYellow!;
+}
+
+/** Relative luminance (WCAG) of `#rrggbb`. */
+function luminance(hex: string): number {
+  const channel = (i: number) => {
+    const value = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
 /**
- * The style of a piece of text. Inside a mark, the text colour and any other
- * highlight colour are left out: the mark shows black on Dark Yellow (D-08),
- * and an inline style would win over the `.hl-mark` rule.
+ * Text on a highlight: black or white, whichever reads better, like Word's
+ * "automatic" colour. Black on Dark Yellow (D-08) and on Red; white on Black or
+ * Dark Blue.
  */
-export function runStyle(run: RunView | undefined, inMark: boolean): CSSProperties {
+export function textOnHighlight(color: HighlightColor): string {
+  const l = luminance(highlightCss(color));
+  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#000000' : '#ffffff';
+}
+
+/** Background and text colour of a `<mark>`. */
+export function markColors(color: HighlightColor): CSSProperties {
+  return { backgroundColor: highlightCss(color), color: textOnHighlight(color) };
+}
+
+/**
+ * The style of a piece of text: the run's own formatting (styles only, see
+ * `RunView`) plus the bold, italic and underline of its mark.
+ * Inside a coloured mark, the text colour and any other highlight colour are
+ * left out: the `<mark>` gives them (D-08), and an inline style would win.
+ */
+export function runStyle(
+  run: RunView | undefined,
+  inMark: boolean,
+  mark?: MarkStyle,
+): CSSProperties {
   const style: CSSProperties = {
     fontFamily: fontStack(run?.fontFamily),
     fontSize: docPt(run?.sizePt ?? DEFAULT_SIZE_PT),
   };
-  if (run?.bold) style.fontWeight = 700;
-  if (run?.italic) style.fontStyle = 'italic';
-  if (run?.underline) style.textDecorationLine = 'underline';
+  if (run?.bold || mark?.bold) style.fontWeight = 700;
+  if (run?.italic || mark?.italic) style.fontStyle = 'italic';
+  if (run?.underline || mark?.underline) style.textDecorationLine = 'underline';
   if (!inMark) {
     if (run?.color) style.color = run.color;
-    const highlight = run?.originalHighlight && HIGHLIGHT_COLORS[run.originalHighlight];
+    const highlight = run?.highlight && HIGHLIGHT_COLORS[run.highlight];
     if (highlight) style.backgroundColor = highlight;
   }
   return style;

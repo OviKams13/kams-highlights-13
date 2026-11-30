@@ -1,17 +1,21 @@
 /**
  * Editor toolbar (phase 6.4, a.ui-spec.md §3). One set of buttons, placed by CSS:
  * - PC (≥ 768px): everything in the sticky top bar;
- * - phone: back and file name on top; counter, Undo, ⋯ (Clear all) and Download
- *   in a bar fixed at the bottom (thumb zone).
+ * - phone: back and file name on top; at the bottom (thumb zone), the pen on a
+ *   first row (phase 11.4), then counter, Undo, ⋯ (Clear all) and Download.
  */
 import { useEffect, useRef, useState } from 'react';
+import type { MarkStyle } from '@/core/marks';
 import type { SaveState } from '@/storage/autosave';
 import { BackIcon, DownloadIcon, MoreIcon, UndoIcon } from './icons';
+import { PenControls } from './PenControls';
 import { SaveStatus } from './SaveStatus';
 
 type ToolbarProps = {
   fileName: string;
   wordCount: number;
+  pen: MarkStyle;
+  onPenChange: (pen: MarkStyle) => void;
   canUndo: boolean;
   canClear: boolean;
   onUndo: () => void;
@@ -30,6 +34,8 @@ const PLAIN = `${BUTTON} text-text enabled:hover:bg-bg`;
 export function Toolbar({
   fileName,
   wordCount,
+  pen,
+  onPenChange,
   canUndo,
   canClear,
   onUndo,
@@ -74,8 +80,9 @@ export function Toolbar({
       <div
         role="toolbar"
         aria-label="Highlighting"
-        className="fixed inset-x-0 bottom-0 flex min-h-14 items-center gap-1 border-t border-line bg-surface px-3 pb-[env(safe-area-inset-bottom)] md:static md:gap-2 md:border-0 md:p-0"
+        className="fixed inset-x-0 bottom-0 flex min-h-14 flex-wrap items-center gap-1 border-t border-line bg-surface px-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:static md:flex-nowrap md:gap-2 md:border-0 md:p-0"
       >
+        <PenControls pen={pen} onChange={onPenChange} />
         <span className="mr-auto text-sm whitespace-nowrap text-muted md:mr-2" aria-live="polite">
           {wordCount} {wordCount === 1 ? 'word' : 'words'}
         </span>

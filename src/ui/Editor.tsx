@@ -1,11 +1,12 @@
 /**
  * Editor screen (a.ui-spec.md §3): toolbar, page and hint. Highlight mode is
  * always on (D-12). Saving is done by the caller, through `onStateChange`.
+ * The pen (colour + B/U/I, phase 11.4) is chosen in the toolbar.
  *
  * Give it `key={doc.id}`: the marks and the Undo stack belong to one document.
  */
 import { useCallback, useEffect, useLayoutEffect, useReducer, useState } from 'react';
-import { countMarkedWords } from '@/core/marks';
+import { countHighlightedWords, DEFAULT_PEN, type MarkStyle } from '@/core/marks';
 import { exportDocx } from '@/docx/export';
 import type { DocModel } from '@/docx/types';
 import type { SaveState } from '@/storage/autosave';
@@ -23,7 +24,8 @@ import { Toast, type ToastMessage } from './Toast';
 import { Toolbar } from './Toolbar';
 
 const APP_NAME = 'Kams Highlights 13';
-const CLEAR_QUESTION = 'Remove all highlights from this document?';
+const CLEAR_QUESTION =
+  'Remove all highlights, bold, underline and italic from this document? You can undo it.';
 /** The hint disappears after this many highlights. */
 const HINT_LIMIT = 3;
 
@@ -40,6 +42,10 @@ type EditorProps = {
   onBack?: () => void;
   /** Whether the highlights are saved on the device; without it, nothing is shown. */
   saveState?: SaveState;
+  /** The pen to start with (the last one used); Dark Yellow alone by default. */
+  initialPen?: MarkStyle;
+  /** Called when the pen changes, so the next document starts with it. */
+  onPenChange?: (pen: MarkStyle) => void;
 };
 
 export function Editor({
@@ -49,6 +55,8 @@ export function Editor({
   onExported,
   onBack,
   saveState,
+  initialPen = DEFAULT_PEN,
+  onPenChange,
 }: EditorProps) {
   const [state, dispatch] = useReducer(
     marksReducer,
@@ -56,6 +64,7 @@ export function Editor({
     (opened) => initialState ?? initialMarksState(opened),
   );
   const { marks, history, highlightsMade } = state;
+  const [pen, setPen] = useState(initialPen);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const hideToast = useCallback(() => setToast(null), []);
@@ -81,11 +90,16 @@ export function Editor({
     }
   }
 
-  // Stable, so that React.memo can skip the paragraphs that did not change.
+  // Stable while the pen stays, so that React.memo can skip the paragraphs that did not change.
   const toggle = useCallback(
-    (paragraph: ToggleTarget, unit: number) => dispatch({ type: 'toggle', paragraph, unit }),
-    [],
+    (paragraph: ToggleTarget, unit: number) => dispatch({ type: 'toggle', paragraph, unit, pen }),
+    [pen],
   );
+
+  function changePen(next: MarkStyle) {
+    setPen(next);
+    onPenChange?.(next);
+  }
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -109,7 +123,9 @@ export function Editor({
     <>
       <Toolbar
         fileName={doc.name}
-        wordCount={countMarkedWords(marks)}
+        wordCount={countHighlightedWords(marks)}
+        pen={pen}
+        onPenChange={changePen}
         canUndo={history.length > 0}
         canClear={marks.size > 0}
         onUndo={() => dispatch({ type: 'undo' })}
@@ -121,8 +137,8 @@ export function Editor({
         saveState={saveState}
       />
       {saveState === 'unavailable' && <StorageBanner />}
-      <main className="px-1 pt-2 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-6 md:pb-8">
-        <Page doc={doc} marks={marks} onToggle={toggle} />
+      <main className="px-1 pt-2 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-6 md:pb-8">
+        <Page doc={doc} marks={marks} pen={pen} onToggle={toggle} />
         {highlightsMade < HINT_LIMIT && (
           <p className="mx-auto mt-3 max-w-md px-3 text-center text-sm text-muted">
             Tap a word to highlight it. Tap the space between two highlighted words to join them.

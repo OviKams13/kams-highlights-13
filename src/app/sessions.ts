@@ -6,7 +6,7 @@
  * work when the device cannot store it (private window, full disk): the app then
  * behaves as in Phase 7.
  */
-import { countMarkedWords } from '@/core/marks';
+import { countHighlightedWords, sameStyledUnits } from '@/core/marks';
 import { openDocx } from '@/docx/open';
 import type { DocModel } from '@/docx/types';
 import { type Autosave, createAutosave, type SaveState } from '@/storage/autosave';
@@ -38,16 +38,13 @@ type Session = {
   autosave?: Autosave;
 };
 
-const sameUnits = (a: readonly number[] = [], b: readonly number[] = []) =>
-  a.length === b.length && a.every((unit, i) => unit === b[i]);
-
-/** The paragraphs whose highlights differ. */
+/** The paragraphs whose marks differ (units or styles). */
 export function changedParagraphs(a: Marks, b: Marks): number[] {
   const indices = new Set([...a.keys(), ...b.keys()]);
-  return [...indices].filter((index) => !sameUnits(a.get(index), b.get(index)));
+  return [...indices].filter((index) => !sameStyledUnits(a.get(index), b.get(index)));
 }
 
-/** Same units in the same paragraphs (units are normalized, so sorted). */
+/** Same units with the same styles in the same paragraphs. */
 export function sameMarks(a: Marks, b: Marks): boolean {
   return changedParagraphs(a, b).length === 0;
 }
@@ -88,7 +85,7 @@ export function createSessions(
         db,
         id,
         rangesToStore(paragraphs, state.marks, indices),
-        countMarkedWords(state.marks),
+        countHighlightedWords(state.marks),
       );
     }, emit);
   }

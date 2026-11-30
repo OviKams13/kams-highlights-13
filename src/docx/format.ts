@@ -20,6 +20,8 @@ import type {
   RunFormat,
   RunView,
 } from './types';
+import { isEmptyStyle } from '@/core/marks';
+import { runMark } from './read-marks';
 import { A, onOff, wAttr, wChild, wChildren, wInt } from './xml';
 
 /* ------------------------------------------------------------------ */
@@ -312,11 +314,19 @@ export function paragraphStyleId(table: StyleTable, p: Element): string | undefi
   return wAttr(wChild(wChild(p, 'pPr'), 'pStyle'), 'val') ?? table.defaultParagraphStyleId;
 }
 
-/** Resolves the formatting of one w:r inside a paragraph of style `pStyleId`. */
+/**
+ * Resolves the formatting of one w:r inside a paragraph of style `pStyleId`.
+ *
+ * With `withoutMarks`, the direct highlight, bold, italic and underline that are
+ * *on* are left out: they are the run's marks (./read-marks.ts), drawn from the
+ * marks state. An explicit "off" (`<w:b w:val="0"/>`) is kept, as the writer
+ * keeps it.
+ */
 export function resolveRunFormat(
   table: StyleTable,
   pStyleId: string | undefined,
   run: Element,
+  withoutMarks = false,
 ): RunFormat {
   const out: RunLayer = {};
   applyLayer(out, runLayer(table, table.docDefaultsRPr));
@@ -324,7 +334,14 @@ export function resolveRunFormat(
   const rPr = wChild(run, 'rPr');
   const rStyle = wAttr(wChild(rPr, 'rStyle'), 'val') ?? table.defaultCharacterStyleId;
   for (const style of styleChain(table, rStyle)) applyLayer(out, runLayer(table, style.rPr));
-  applyLayer(out, runLayer(table, rPr));
+  const direct = runLayer(table, rPr);
+  if (withoutMarks) {
+    if (direct.bold) delete direct.bold;
+    if (direct.italic) delete direct.italic;
+    if (direct.underline) delete direct.underline;
+    if (direct.highlight) delete direct.highlight;
+  }
+  applyLayer(out, direct);
 
   const format: RunFormat = {};
   if (out.font) format.fontFamily = out.font;
@@ -339,7 +356,8 @@ export function resolveRunFormat(
 
 /**
  * Splits the flattened text into pieces of one run each, with their resolved
- * formatting. darkYellow is not copied here: it is shown through the marks (D-08).
+ * formatting *without the marks*: the direct highlight, bold, italic and
+ * underline are shown through the marks state (D-08, phase 11.3).
  */
 export function buildRunViews(
   table: StyleTable,
@@ -347,7 +365,7 @@ export function buildRunViews(
   charMap: readonly CharRef[],
 ): RunView[] {
   const views: RunView[] = [];
-  const cache = new Map<Element, RunFormat>();
+  const cache = new Map<Element, Omit<RunView, 'start' | 'end'>>();
   let start = 0;
   while (start < charMap.length) {
     const run = charMap[start]!.run;
@@ -356,13 +374,12 @@ export function buildRunViews(
 
     let format = cache.get(run);
     if (!format) {
-      format = resolveRunFormat(table, pStyleId, run);
+      const mark = runMark(run);
+      format = resolveRunFormat(table, pStyleId, run, true);
+      if (!isEmptyStyle(mark)) format = { ...format, mark };
       cache.set(run, format);
     }
-    const { highlight, ...rest } = format;
-    const view: RunView = { start, end, ...rest };
-    if (highlight && highlight !== 'darkYellow') view.originalHighlight = highlight;
-    views.push(view);
+    views.push({ start, end, ...format });
     start = end;
   }
   return views;

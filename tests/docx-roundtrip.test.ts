@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
-// Phase 5.3: round trip read → export → read on every fixture, the generated ones
-// (always run) and the owner's real WPS files (local only, skipped in CI).
+// Phase 5.3 (styled marks since phase 11.6): round trip read → export → read on
+// every fixture, the generated ones (always run) and the owner's real WPS files
+// (local only, skipped in CI).
 //
 // The expected values are checked against the raw XML text and the raw zip bytes,
 // not through the reader and writer under test.
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { rangesFromUnits } from '@/core/marks';
-import { joinableFromGaps, normalizeMarks } from '@/core/units';
+import {
+  canStyleSpace,
+  DEFAULT_PEN,
+  type MarkStyle,
+  markStyle,
+  rangesFromStyledUnits,
+  type StyledUnits,
+  tapUnit,
+} from '@/core/marks';
+import { joinableFromGaps } from '@/core/units';
 import { type DocumentMarks, exportDocx } from '@/docx/export';
 import { openDocx } from '@/docx/open';
 import { readDocumentMarks } from '@/docx/read-marks';
@@ -80,34 +89,56 @@ const documentText = async (bytes: Uint8Array) => {
 const marksOf = (doc: DocModel) =>
   new Map([...readDocumentMarks(doc)].map(([index, m]) => [index, m.units]));
 
+const NO_MARKS: StyledUnits = new Map();
+
 /**
- * New marks made from the file's marks: every third word is toggled, in every
- * second paragraph all possible gaps are joined, and the first marked paragraph
- * loses its first marked word (so every file has a removal).
+ * New marks made from the file's marks, with the default pen (Dark Yellow) only,
+ * so bold, underline and italic never change: every third word is tapped, in
+ * every second paragraph all the gaps that can be joined are joined, and in the
+ * first paragraph with a highlight the first highlighted word loses its colour
+ * (so every file has a removal).
  */
-function editedMarks(doc: DocModel): Map<number, number[]> {
+function editedMarks(doc: DocModel): Map<number, StyledUnits> {
   const before = marksOf(doc);
-  const out = new Map<number, number[]>();
-  const [first] = before.keys();
+  const out = new Map<number, StyledUnits>();
+  const firstColoured = (units: StyledUnits) =>
+    [...units].find(([unit, style]) => unit % 2 === 0 && style.highlightColor);
+  const first = [...before].find(([, units]) => firstColoured(units));
   for (const { index, words, gaps } of doc.paragraphs) {
-    const units = new Set(before.get(index) ?? []);
-    for (let word = index % 3; word < words.length; word += 3) {
-      if (!units.delete(2 * word)) units.add(2 * word);
+    const joinable = joinableFromGaps(gaps);
+    let units: StyledUnits = before.get(index) ?? NO_MARKS;
+    const tap = (unit: number, pen: MarkStyle = DEFAULT_PEN) => {
+      units = tapUnit(units, unit, pen, words.length, joinable);
+    };
+    for (let word = index % 3; word < words.length; word += 3) tap(2 * word);
+    if (index % 2 === 0) {
+      gaps.forEach((_, i) => {
+        const gap = 2 * i + 1;
+        const joined = units.get(gap)?.highlightColor === DY;
+        if (!joined && canStyleSpace(units, gap, DEFAULT_PEN, joinable)) tap(gap);
+      });
     }
-    if (index % 2 === 0) gaps.forEach((_, i) => units.add(2 * i + 1));
-    if (index === first) units.delete(before.get(index)![0]!);
-    const valid = normalizeMarks([...units], words.length, joinableFromGaps(gaps));
-    if (valid.length > 0) out.set(index, valid);
+    if (first && index === first[0]) {
+      const [unit, style] = firstColoured(first[1])!;
+      if (units.get(unit)?.highlightColor === style.highlightColor) {
+        tap(unit, markStyle({ highlightColor: style.highlightColor }));
+      }
+    }
+    if (units.size > 0) out.set(index, units);
   }
   return out;
 }
 
-/** Which characters of the whole document `marks` want in darkYellow. */
-function wantedChars(doc: DocModel, marks: DocumentMarks): boolean[] {
+/** The highlight colour that `marks` want for each character of the whole document. */
+function wantedChars(doc: DocModel, marks: DocumentMarks): (string | null)[] {
   return doc.paragraphs.flatMap(({ index, text, words, gaps }) => {
-    const wanted = new Array<boolean>(text.length).fill(false);
-    for (const [start, end] of rangesFromUnits(marks.get(index) ?? [], words, gaps)) {
-      wanted.fill(true, start, end);
+    const wanted = new Array<string | null>(text.length).fill(null);
+    for (const { start, end, style } of rangesFromStyledUnits(
+      marks.get(index) ?? NO_MARKS,
+      words,
+      gaps,
+    )) {
+      wanted.fill(style.highlightColor, start, end);
     }
     return wanted;
   });
@@ -129,7 +160,7 @@ function roundTrip(name: string, read: () => Uint8Array, { canonical = true }: O
   let sourceXml: string;
   let unchanged: Uint8Array;
   let edited: Uint8Array;
-  let marks: Map<number, number[]>;
+  let marks: Map<number, StyledUnits>;
 
   beforeAll(async () => {
     source = new Uint8Array(read());
@@ -164,7 +195,8 @@ function roundTrip(name: string, read: () => Uint8Array, { canonical = true }: O
     const wanted = wantedChars(doc, marks);
     const expected = before.map((c, i) => ({
       ...c,
-      highlight: wanted[i] ? DY : c.highlight === DY ? null : c.highlight,
+      // V2: every colour is a mark, so a character keeps exactly the colour of its mark.
+      highlight: wanted[i] ?? null,
     }));
     // The edit really adds and removes highlights.
     expect(before.some((c, i) => c.highlight !== DY && expected[i]!.highlight === DY)).toBe(true);
@@ -237,6 +269,76 @@ describe('round trip: generated (d), the partial highlight', () => {
   });
 });
 
+/* --------------------- styled marks (phase 11.6) --------------------- */
+
+const PENS: readonly MarkStyle[] = [
+  markStyle({ highlightColor: 'red', bold: true }),
+  markStyle({ underline: true }),
+  markStyle({ highlightColor: DY, italic: true }),
+  markStyle({ bold: true, underline: true, italic: true }),
+];
+
+/** Every second word tapped with one of the pens, then every gap that can take that pen. */
+function styledEdit(doc: DocModel): Map<number, StyledUnits> {
+  const before = marksOf(doc);
+  const out = new Map<number, StyledUnits>();
+  for (const { index, words, gaps } of doc.paragraphs) {
+    const joinable = joinableFromGaps(gaps);
+    let units: StyledUnits = before.get(index) ?? NO_MARKS;
+    const pen = PENS[index % PENS.length]!;
+    for (let word = index % 2; word < words.length; word += 2) {
+      units = tapUnit(units, 2 * word, pen, words.length, joinable);
+    }
+    gaps.forEach((_, i) => {
+      const gap = 2 * i + 1;
+      if (canStyleSpace(units, gap, pen, joinable)) {
+        units = tapUnit(units, gap, pen, words.length, joinable);
+      }
+    });
+    if (units.size > 0) out.set(index, units);
+  }
+  return out;
+}
+
+function styledRoundTrip(name: string, read: () => Uint8Array) {
+  it('reads back exactly the styles written, with the same text and skeleton', async () => {
+    const source = new Uint8Array(read());
+    const doc = await openDocx(source, name);
+    const marks = styledEdit(doc);
+    // The edit really writes bold, underline or italic.
+    const formatted = (s: MarkStyle) => s.bold || s.underline || s.italic;
+    expect([...marks.values()].some((units) => [...units.values()].some(formatted))).toBe(true);
+    const bytes = await exportBytes(doc, marks);
+    const reopened = await openDocx(bytes, name);
+
+    expect(marksOf(reopened)).toEqual(marks);
+    expect(reopened.paragraphs.map((p) => p.text)).toEqual(doc.paragraphs.map((p) => p.text));
+    const [before, after] = [await documentText(source), await documentText(bytes)];
+    expect(skeleton(after)).toBe(skeleton(before));
+
+    // Exporting the exported file again without a change gives the same XML.
+    const again = await exportBytes(reopened, marksOf(reopened));
+    expect(await documentText(again)).toBe(after);
+  }, 60_000);
+}
+
+describe.each(Object.values(FIXTURES).filter((name) => name !== FIXTURES.large))(
+  'styled round trip: generated %s',
+  (name) => styledRoundTrip(name, () => readGeneratedFixture(name)),
+);
+
+describeWithLocalFixture('test.docx', 'styled round trip on the real WPS file', () => {
+  styledRoundTrip('test.docx', () => readLocalFixture('test.docx'));
+});
+
+describeWithLocalFixture(
+  'fx-a-headings-list.docx',
+  'styled round trip on the real headings file',
+  () => {
+    styledRoundTrip('fx-a-headings-list.docx', () => readLocalFixture('fx-a-headings-list.docx'));
+  },
+);
+
 // The generated files have no folder entries: give them the shape of a WPS package.
 describe('round trip: a package with folder entries stored in another order', () => {
   let shaped: Uint8Array;
@@ -268,7 +370,8 @@ describeWithLocalFixture('test.docx', 'round trip on the real WPS file', () => {
     const doc = await openDocx(source, 'test.docx');
     const marks = marksOf(doc);
     // P1 words 6 and 7 and the gap between them.
-    marks.set(1, [...(marks.get(1) ?? []), 12, 13, 14]);
+    const dy = markStyle({ highlightColor: DY });
+    marks.set(1, new Map([...(marks.get(1) ?? []), [12, dy], [13, dy], [14, dy]]));
     const bytes = await exportBytes(doc, marks);
     const [before, after] = [
       rawChars(await documentText(source)),

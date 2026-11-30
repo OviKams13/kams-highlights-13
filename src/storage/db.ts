@@ -5,7 +5,12 @@
  * Every write that touches two stores is one transaction: all or nothing.
  */
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
-import type { CharRange } from '@/core/marks';
+import {
+  type CharRange,
+  darkYellowRanges,
+  highlightedRanges,
+  type StyledRange,
+} from '@/core/marks';
 
 export const DB_NAME = 'kh13';
 export const DB_VERSION = 1;
@@ -36,16 +41,43 @@ export type DocumentRow = {
 /** A row of the recent-files list: everything but the file. */
 export type DocumentSummary = Omit<DocumentRow, 'file'>;
 
-/** ERD A.2 `marks`: one row per paragraph with at least one highlight. */
+/** ERD A.2 `marks`: one row per paragraph with at least one mark. */
 export type MarkRow = {
   documentId: string;
   paragraphIndex: number;
+  /**
+   * The highlighted characters, plain: the V1 form, which V1 reads as Dark
+   * Yellow. Still written, so that a tab of the old version that is still open
+   * reads something sensible.
+   */
   ranges: CharRange[];
+  /** V2 (phase 11): the marked characters with their style. Absent from V1 rows. */
+  styled?: StyledRange[];
   updatedAt: number;
 };
 
-/** The highlights of a document: character ranges per paragraph index. */
-export type RangesByParagraph = ReadonlyMap<number, readonly CharRange[]>;
+/** The marks of a document: styled character ranges per paragraph index. */
+export type RangesByParagraph = ReadonlyMap<number, readonly StyledRange[]>;
+
+/** The styled ranges of a row: a V1 row only had Dark Yellow. */
+export function rowRanges(row: Pick<MarkRow, 'ranges' | 'styled'>): StyledRange[] {
+  return row.styled ?? darkYellowRanges(row.ranges);
+}
+
+function markRow(
+  documentId: string,
+  paragraphIndex: number,
+  ranges: readonly StyledRange[],
+  updatedAt: number,
+): MarkRow {
+  return {
+    documentId,
+    paragraphIndex,
+    ranges: highlightedRanges(ranges),
+    styled: ranges.map(({ start, end, style }) => ({ start, end, style: { ...style } })),
+    updatedAt,
+  };
+}
 
 interface Schema extends DBSchema {
   documents: {
@@ -115,7 +147,7 @@ export async function openDatabase(
 }
 
 const toRangeMap = (rows: readonly MarkRow[]) =>
-  new Map<number, CharRange[]>(rows.map((row) => [row.paragraphIndex, row.ranges]));
+  new Map<number, StyledRange[]>(rows.map((row) => [row.paragraphIndex, rowRanges(row)]));
 
 /**
  * Import (phase 8.2, D-08/D-09). A known file keeps its stored highlights; only
@@ -146,12 +178,7 @@ export async function importDocument(
   await Promise.all([
     documents.add(row),
     ...Array.from(fileRanges, ([paragraphIndex, ranges]) =>
-      marks.put({
-        documentId: row.id,
-        paragraphIndex,
-        ranges: [...ranges],
-        updatedAt: row.importedAt,
-      }),
+      marks.put(markRow(row.id, paragraphIndex, ranges, row.importedAt)),
     ),
     tx.done,
   ]);
@@ -183,7 +210,7 @@ export async function saveParagraphs(
   await Promise.all([
     ...Array.from(paragraphs, ([paragraphIndex, ranges]) =>
       ranges.length > 0
-        ? marks.put({ documentId, paragraphIndex, ranges: [...ranges], updatedAt: now })
+        ? marks.put(markRow(documentId, paragraphIndex, ranges, now))
         : marks.delete([documentId, paragraphIndex]),
     ),
     documents.put({ ...row, markedWordCount, updatedAt: now, lastOpenedAt: now }),

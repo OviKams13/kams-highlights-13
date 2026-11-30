@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { markStyle } from '@/core/marks';
 import {
   buildRunViews,
   createListCounter,
@@ -128,19 +129,65 @@ describe('resolveRunFormat (direct → character style → paragraph style → d
 });
 
 describe('buildRunViews', () => {
-  it('splits the text per run and keeps only non-darkYellow highlights', () => {
+  it('splits the text per run and leaves out the marks (direct highlight, bold, italic, underline)', () => {
     const p = firstParagraph(
       '<w:p>' +
         '<w:r><w:t xml:space="preserve">plain </w:t></w:r>' +
-        '<w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>yel</w:t></w:r>' +
-        '<w:r><w:rPr><w:highlight w:val="darkYellow"/><w:b/></w:rPr><w:t xml:space="preserve"> dark</w:t></w:r>' +
+        '<w:r><w:rPr><w:highlight w:val="yellow"/><w:i/></w:rPr><w:t>yel</w:t></w:r>' +
+        '<w:r><w:rPr><w:highlight w:val="darkYellow"/><w:b/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve"> dark</w:t></w:r>' +
         '</w:p>',
     );
     const { charMap } = flattenParagraph(p);
     expect(buildRunViews(styles, '1', charMap)).toEqual([
       { start: 0, end: 6, fontFamily: 'Calibri', sizePt: 10.5 },
-      { start: 6, end: 9, fontFamily: 'Calibri', sizePt: 10.5, originalHighlight: 'yellow' },
-      { start: 9, end: 14, fontFamily: 'Calibri', sizePt: 10.5, bold: true },
+      {
+        start: 6,
+        end: 9,
+        fontFamily: 'Calibri',
+        sizePt: 10.5,
+        // The run's own mark, for the text outside the words (outsideStyle).
+        mark: markStyle({ highlightColor: 'yellow', italic: true }),
+      },
+      {
+        start: 9,
+        end: 14,
+        fontFamily: 'Calibri',
+        sizePt: 10.5,
+        mark: markStyle({ highlightColor: 'darkYellow', bold: true, underline: true }),
+      },
+    ]);
+  });
+
+  it('keeps the formatting of styles, and an explicit "off" over a style', () => {
+    const p = firstParagraph(
+      '<w:p>' +
+        '<w:r><w:rPr><w:rStyle w:val="Link"/></w:rPr><w:t>link</w:t></w:r>' +
+        '<w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>off</w:t></w:r>' +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t>on</w:t></w:r>' +
+        '</w:p>',
+    );
+    const { charMap } = flattenParagraph(p);
+    expect(buildRunViews(styles, '2', charMap)).toEqual([
+      {
+        start: 0,
+        end: 4,
+        fontFamily: 'Calibri',
+        sizePt: 22,
+        bold: true,
+        italic: true,
+        underline: true,
+        color: '#0000FF',
+      },
+      { start: 4, end: 7, fontFamily: 'Calibri', sizePt: 22 },
+      // Bold from the heading style; the direct <w:b/> is a mark, drawn from the marks.
+      {
+        start: 7,
+        end: 9,
+        fontFamily: 'Calibri',
+        sizePt: 22,
+        bold: true,
+        mark: markStyle({ bold: true }),
+      },
     ]);
   });
 });

@@ -2,6 +2,8 @@
 // Phase 4.6: the .docx reader on the owner's real WPS files (local only, skipped in CI)
 // and on the generated fixtures (always run). jsdom provides DOMParser.
 import { describe, expect, it } from 'vitest';
+import { markStyle } from '@/core/marks';
+import { DY, unitsOf } from '@/core/testing';
 import { openDocx } from '@/docx/open';
 import { readDocumentMarks, readParagraphMarks } from '@/docx/read-marks';
 import type { DocModel, ParagraphModel } from '@/docx/types';
@@ -13,7 +15,7 @@ import {
 } from './helpers/fixtures.ts';
 
 const wordsOf = (p: ParagraphModel) => p.words.map((w) => p.text.slice(w.start, w.end));
-const marksOf = (p: ParagraphModel) => readParagraphMarks(p).units;
+const marksOf = (p: ParagraphModel) => unitsOf(readParagraphMarks(p).units);
 const para = (doc: DocModel, index: number) => {
   const p = doc.paragraphs[index];
   if (!p) throw new Error(`no paragraph ${index}`);
@@ -137,7 +139,7 @@ describeWithLocalFixture('test.docx', 'reader on the real WPS file', () => {
   it('reads joined marks such as "Software Engineering" and "real estate"', async () => {
     const doc = await load();
     const marked = (p: ParagraphModel) =>
-      readParagraphMarks(p).ranges.map(([start, end]) => p.text.slice(start, end));
+      readParagraphMarks(p).ranges.map(({ start, end }) => p.text.slice(start, end));
     expect(marked(para(doc, 1))).toEqual(["I'm", 'Software Engineering', 'graduate']);
     // Gap 39 (between estate and platform) is not highlighted in the file.
     expect(marked(para(doc, 3))).toEqual(
@@ -158,7 +160,7 @@ describeWithLocalFixture('test.docx', 'reader on the real WPS file', () => {
       expect(p.props.indent).toEqual({ leftPt: 21, hangingPt: 21 });
       for (const run of p.runs) expect(run.sizePt).toBe(16);
       expect(p.runs[0]?.fontFamily).toBe('Times New Roman');
-      expect(p.runs.every((r) => r.originalHighlight === undefined)).toBe(true);
+      expect(p.runs.every((r) => r.highlight === undefined)).toBe(true);
     }
     expect(para(doc, 5).props.list).toBeUndefined();
   });
@@ -330,18 +332,19 @@ describe('reader on the generated fixtures', () => {
     expect(link).toMatchObject({ end: 9, underline: true, color: '#0563C1' });
   });
 
-  it('(d) a yellow word is not a mark, but is shown as originalHighlight', async () => {
+  it('(d) V2: a yellow word is a yellow mark, and is not drawn by the run view', async () => {
     const doc = await load(FIXTURES.otherColour);
     const [p0, p1] = [para(doc, 0), para(doc, 1)];
-    expect(marksOf(p0)).toEqual([4, 5, 6]);
-    expect(
-      p0.runs
-        .filter((r) => r.originalHighlight)
-        .map((r) => [p0.text.slice(r.start, r.end), r.originalHighlight]),
-    ).toEqual([['urgent', 'yellow']]);
-    // "yellowdarkYellow" is one word, partly darkYellow: rounded up to the whole word.
+    const urgent = 2 * wordsOf(p0).indexOf('urgent');
+    const units = readParagraphMarks(p0).units;
+    expect(unitsOf(units)).toEqual([urgent, 4, 5, 6].sort((a, b) => a - b));
+    expect(units.get(urgent)).toEqual(markStyle({ highlightColor: 'yellow' }));
+    expect([4, 5, 6].map((unit) => units.get(unit))).toEqual([DY, DY, DY]);
+    expect(p0.runs.some((r) => r.highlight)).toBe(false);
+    // "yellowdarkYellow" is one word, 6 yellow + 10 darkYellow characters: the colour
+    // that covers most of it wins, rounded up to the whole word.
     expect(wordsOf(p1)[1]).toBe('yellowdarkYellow');
-    expect(marksOf(p1)).toEqual([2]);
+    expect(readParagraphMarks(p1).units).toEqual(new Map([[2, DY]]));
   });
 
   it('(e) ~100 pages open, with every paragraph indexed', { timeout: 60_000 }, async () => {
