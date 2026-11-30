@@ -50,6 +50,40 @@ export function textOnHighlight(color: HighlightColor): string {
   return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#000000' : '#ffffff';
 }
 
+/** The document page of the dark theme (`--color-page` in globals.css). */
+export const DARK_PAGE = '#121212';
+/** WCAG minimum contrast of body text. */
+const MIN_CONTRAST = 4.5;
+/** Under this spread between its channels, a colour counts as black or grey. */
+const GREY_SPREAD = 32;
+
+function contrast(a: string, b: string): number {
+  const [first, second] = [luminance(a), luminance(b)];
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+/**
+ * The text colour of the file, for text without a highlight (phase 14.2). A
+ * colour that reads on the dark page is kept. A darker one gets a second value
+ * for the dark theme: black and greys are inverted (black → white), other
+ * colours are lightened until they read. `light-dark()` picks by the theme's
+ * `color-scheme`, so changing the theme renders nothing again.
+ *
+ * @param color `#rrggbb`
+ */
+export function themedTextColor(color: string): string {
+  if (contrast(color, DARK_PAGE) >= MIN_CONTRAST) return color;
+  let channels = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+  if (Math.max(...channels) - Math.min(...channels) < GREY_SPREAD) {
+    channels = channels.map((value) => 255 - value);
+  }
+  const hex = () => `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+  while (contrast(hex(), DARK_PAGE) < MIN_CONTRAST) {
+    channels = channels.map((value) => Math.ceil(value + (255 - value) * 0.1));
+  }
+  return `light-dark(${color}, ${hex()})`;
+}
+
 /** Background and text colour of a `<mark>`. */
 export function markColors(color: HighlightColor): CSSProperties {
   return { backgroundColor: highlightCss(color), color: textOnHighlight(color) };
@@ -60,6 +94,8 @@ export function markColors(color: HighlightColor): CSSProperties {
  * `RunView`) plus the bold, italic and underline of its mark.
  * Inside a coloured mark, the text colour and any other highlight colour are
  * left out: the `<mark>` gives them (D-08), and an inline style would win.
+ * Outside a mark, text on a highlight keeps the same colours in both themes;
+ * other text follows the theme (phase 14.2).
  */
 export function runStyle(
   run: RunView | undefined,
@@ -74,9 +110,13 @@ export function runStyle(
   if (run?.italic || mark?.italic) style.fontStyle = 'italic';
   if (run?.underline || mark?.underline) style.textDecorationLine = 'underline';
   if (!inMark) {
-    if (run?.color) style.color = run.color;
     const highlight = run?.highlight && HIGHLIGHT_COLORS[run.highlight];
-    if (highlight) style.backgroundColor = highlight;
+    if (highlight) {
+      style.backgroundColor = highlight;
+      style.color = run.color ?? textOnHighlight(run.highlight!);
+    } else if (run?.color) {
+      style.color = themedTextColor(run.color);
+    }
   }
   return style;
 }

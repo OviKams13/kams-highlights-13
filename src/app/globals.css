@@ -18,6 +18,7 @@
   --color-muted: #6b6b66; /* secondary text, dates, hints */
   --color-accent: #808000; /* primary buttons, active states, logo "13" */
   --color-accent-hover: #6b6b00;
+  --color-on-accent: #ffffff; /* text on a primary button */
   --color-marker: #808000; /* highlight background = WPS Dark Yellow */
   --color-marker-text: #000000; /* text on a highlight */
   --color-gap-tint: rgb(128 128 0 / 0.33); /* tappable gap between two highlighted words */
@@ -27,6 +28,32 @@
 
   --radius-card: 10px; /* cards and buttons */
   --radius-mark: 4px; /* highlights */
+}
+
+/*
+ * Dark theme (phase 14): the same tokens with other values, set by
+ * data-theme="dark" on <html> (src/ui/theme.ts). The highlight tokens (marker,
+ * marker text, gap tint) are not listed: highlights look the same in both themes.
+ * `color-scheme` also drives native controls, scrollbars and the light-dark()
+ * text colours of the document (src/ui/docStyles.ts).
+ */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #0a0a0a;
+  --color-surface: #1c1c1c;
+  --color-page: #121212; /* also DARK_PAGE in src/ui/docStyles.ts */
+  --color-page-text: #ffffff;
+  --color-line: #3a3a36;
+  --color-text: #ececea;
+  --color-muted: #a3a39d;
+  --color-hover-tint: rgb(128 128 0 / 0.3);
+  --color-danger: #f2847c;
+  --color-saved: #5cb85c;
 }
 
 @layer base {
@@ -97,6 +124,11 @@
     padding: 72px; /* ≈ 2.5 cm */
     box-shadow: 0 1px 8px rgb(0 0 0 / 0.12);
   }
+}
+
+/* A shadow does not show on a dark background: a thin edge instead. */
+:root[data-theme='dark'] .doc-page {
+  box-shadow: 0 0 0 1px var(--color-line);
 }
 
 /*

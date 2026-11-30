@@ -10,6 +10,7 @@ import { UploadIcon } from './icons';
 import { PasteZone } from './PasteZone';
 import { RecentFiles } from './RecentFiles';
 import { StorageBanner } from './StorageBanner';
+import { ThemeToggle } from './ThemeToggle';
 
 type HomeProps = {
   opening: boolean;
@@ -45,10 +46,11 @@ export function Home({
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex min-h-14 items-center border-b border-line bg-surface px-4 pt-[env(safe-area-inset-top)]">
+      <header className="flex min-h-14 items-center justify-between border-b border-line bg-surface px-4 pt-[env(safe-area-inset-top)]">
         <h1 className="text-lg font-semibold">
           Kams Highlights <span className="text-accent">13</span>
         </h1>
+        <ThemeToggle />
       </header>
 
       {!storageAvailable && <StorageBanner />}
@@ -71,14 +73,14 @@ export function Home({
             <p className="text-sm text-muted">or</p>
           </div>
           <label
-            className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-card bg-accent px-6 font-medium text-surface transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent md:w-auto ${
+            className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-card bg-accent px-6 font-medium text-on-accent transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent md:w-auto ${
               opening ? 'cursor-progress' : 'cursor-pointer hover:bg-accent-hover'
             }`}
           >
             {opening && (
               <span
                 aria-hidden="true"
-                className="size-4 animate-spin rounded-full border-2 border-surface border-t-transparent"
+                className="size-4 animate-spin rounded-full border-2 border-on-accent border-t-transparent"
               />
             )}
             {opening ? 'Opening…' : 'Import a .docx'}

@@ -23,7 +23,7 @@ export function UpdateNotice({ onUpdate, onLater }: UpdateNoticeProps) {
         <button
           type="button"
           onClick={onUpdate}
-          className="min-h-11 cursor-pointer rounded-card bg-accent px-4 text-sm font-medium text-surface transition-colors hover:bg-accent-hover"
+          className="min-h-11 cursor-pointer rounded-card bg-accent px-4 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
         >
           Update
         </button>

@@ -1,7 +1,7 @@
 /**
  * Editor toolbar (phase 6.4, a.ui-spec.md §3). One set of buttons, placed by CSS:
  * - PC (≥ 768px): everything in the sticky top bar;
- * - phone: back and file name on top; at the bottom (thumb zone), the pen on a
+ * - phone: back, file name and theme button (phase 14.1) on top; at the bottom (thumb zone), the pen on a
  *   first row (phase 11.4), then counter, Undo, ⋯ (Clear all), Copy (icon only,
  *   phase 13.1) and Download.
  */
@@ -11,6 +11,7 @@ import type { SaveState } from '@/storage/autosave';
 import { BackIcon, CopyIcon, DownloadIcon, MoreIcon, UndoIcon } from './icons';
 import { PenControls } from './PenControls';
 import { SaveStatus } from './SaveStatus';
+import { ThemeToggle } from './ThemeToggle';
 
 type ToolbarProps = {
   fileName: string;
@@ -138,7 +139,7 @@ export function Toolbar({
         </button>
         <button
           type="button"
-          className={`${BUTTON} bg-accent text-surface enabled:hover:bg-accent-hover`}
+          className={`${BUTTON} bg-accent text-on-accent enabled:hover:bg-accent-hover`}
           onClick={onDownload}
           disabled={!onDownload}
         >
@@ -146,6 +147,8 @@ export function Toolbar({
           Download
         </button>
       </div>
+      {/* After the actions on PC. On a phone those are at the bottom: this stays on top. */}
+      <ThemeToggle />
     </header>
   );
 }
