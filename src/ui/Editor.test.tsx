@@ -211,6 +211,64 @@ describe('Download', () => {
   });
 });
 
+describe('Copy', () => {
+  const BODY = p(run('Cyprus International', DARK), run(' University'));
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Copy' });
+
+  /** Replaces the clipboard of the browser (jsdom has none); returns what is written to it. */
+  function catchClipboard(write = vi.fn<(items: unknown[]) => Promise<void>>(async () => {})) {
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        data: Record<string, Blob>;
+        constructor(data: Record<string, Blob>) {
+          this.data = data;
+        }
+      },
+    );
+    vi.stubGlobal('navigator', { clipboard: { write } });
+    return write;
+  }
+
+  it('writes text/html and text/plain with the current marks, and says so', async () => {
+    const write = catchClipboard();
+    const { onExported } = await renderEditor(BODY);
+    tap(word('University'));
+    tap(button());
+    // Written during the tap itself, as some browsers require.
+    expect(write).toHaveBeenCalledOnce();
+
+    await screen.findByText('Copied to the clipboard');
+    const [item] = write.mock.calls[0]![0] as { data: Record<string, Blob> }[];
+    expect(Object.keys(item!.data)).toEqual(['text/html', 'text/plain']);
+    expect(await item!.data['text/plain']!.text()).toBe('Cyprus International University');
+    const html = await item!.data['text/html']!.text();
+    expect(html.match(/mso-highlight:olive/g)).toHaveLength(2);
+    // A copy is not a file.
+    expect(onExported).not.toHaveBeenCalled();
+    await waitFor(() => expect(button().disabled).toBe(false));
+  });
+
+  it('says when the browser refuses', async () => {
+    catchClipboard(vi.fn(() => Promise.reject(new DOMException('no', 'NotAllowedError'))));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = await renderEditor(BODY);
+    tap(button());
+
+    await screen.findByText(/could not be copied/);
+    expect(marksIn(container)).toEqual(['Cyprus International']);
+    expect(button().disabled).toBe(false);
+  });
+
+  it('says when the browser has no clipboard for formatted text', async () => {
+    vi.stubGlobal('navigator', {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderEditor(BODY);
+    tap(button());
+    await screen.findByText(/could not be copied/);
+  });
+});
+
 describe('formatting of a unit', () => {
   const BODY = p(
     run('Engin', '<w:sz w:val="40"/><w:color w:val="FF0000"/>'),

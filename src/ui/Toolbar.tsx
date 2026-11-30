@@ -2,12 +2,13 @@
  * Editor toolbar (phase 6.4, a.ui-spec.md §3). One set of buttons, placed by CSS:
  * - PC (≥ 768px): everything in the sticky top bar;
  * - phone: back and file name on top; at the bottom (thumb zone), the pen on a
- *   first row (phase 11.4), then counter, Undo, ⋯ (Clear all) and Download.
+ *   first row (phase 11.4), then counter, Undo, ⋯ (Clear all), Copy (icon only,
+ *   phase 13.1) and Download.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { MarkStyle } from '@/core/marks';
 import type { SaveState } from '@/storage/autosave';
-import { BackIcon, DownloadIcon, MoreIcon, UndoIcon } from './icons';
+import { BackIcon, CopyIcon, DownloadIcon, MoreIcon, UndoIcon } from './icons';
 import { PenControls } from './PenControls';
 import { SaveStatus } from './SaveStatus';
 
@@ -20,6 +21,8 @@ type ToolbarProps = {
   canClear: boolean;
   onUndo: () => void;
   onClear: () => void;
+  /** Without it (a copy is under way), the Copy button is disabled. */
+  onCopy?: () => void;
   /** Without it (a file is being prepared), the Download button is disabled. */
   onDownload?: () => void;
   /** Without it, there is no back button. */
@@ -40,6 +43,7 @@ export function Toolbar({
   canClear,
   onUndo,
   onClear,
+  onCopy,
   onDownload,
   onBack,
   saveState,
@@ -80,7 +84,7 @@ export function Toolbar({
       <div
         role="toolbar"
         aria-label="Highlighting"
-        className="fixed inset-x-0 bottom-0 flex min-h-14 flex-wrap items-center gap-1 border-t border-line bg-surface px-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:static md:flex-nowrap md:gap-2 md:border-0 md:p-0"
+        className="fixed inset-x-0 bottom-0 flex min-h-14 flex-wrap items-center gap-1 border-t border-line bg-surface px-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] max-[22rem]:gap-0 max-[22rem]:px-1 md:static md:flex-nowrap md:gap-2 md:border-0 md:p-0"
       >
         <PenControls pen={pen} onChange={onPenChange} />
         <span className="mr-auto text-sm whitespace-nowrap text-muted md:mr-2" aria-live="polite">
@@ -122,6 +126,16 @@ export function Toolbar({
             </button>
           </div>
         </div>
+        <button
+          type="button"
+          className={`${PLAIN} border border-line`}
+          onClick={onCopy}
+          disabled={!onCopy}
+          title="Copy the whole document"
+        >
+          <CopyIcon />
+          <span className="sr-only md:not-sr-only">Copy</span>
+        </button>
         <button
           type="button"
           className={`${BUTTON} bg-accent text-surface enabled:hover:bg-accent-hover`}
