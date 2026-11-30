@@ -32,7 +32,14 @@ import {
 } from '@/core/marks';
 import { joinableFromGaps } from '@/core/units';
 import type { ParagraphModel, RunFormat, RunView } from '@/docx/types';
-import { boxStyle, markColors, markerStyle, paragraphStyle, runStyle } from './docStyles';
+import {
+  boxStyle,
+  markColors,
+  markerStyle,
+  paragraphStyle,
+  runStyle,
+  themedTextColor,
+} from './docStyles';
 import type { ToggleTarget } from './marksState';
 import { groupByMark, type Segment, segmentParagraph } from './segments';
 
@@ -144,7 +151,12 @@ export const HighlightParagraph = memo(function HighlightParagraph({
     const on =
       mark !== undefined && (!tappable || (!isEmptyStyle(pen) && includesStyle(mark, pen)));
     // The tint of a tappable gap must show, even over another highlight colour.
-    if (tappable) delete style.backgroundColor;
+    // Without that highlight, the text is on the page: it follows the theme.
+    if (tappable && style.backgroundColor) {
+      delete style.backgroundColor;
+      const color = single?.run?.color;
+      style.color = color && themedTextColor(color);
+    }
     return (
       <span
         role="button"
