@@ -1,5 +1,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_PEN } from '@/core/marks';
 import { openDocx } from '@/docx/open';
 import { documentXml, makeDocx } from '@/docx/testing';
 import { CHUNK_SIZE, Page } from './Page';
@@ -29,7 +30,7 @@ async function renderPage(body: string) {
     'word/numbering.xml': NUMBERING,
   });
   const doc = await openDocx(bytes, 'a.docx');
-  const view = render(<Page doc={doc} marks={new Map()} onToggle={() => {}} />);
+  const view = render(<Page doc={doc} marks={new Map()} pen={DEFAULT_PEN} onToggle={() => {}} />);
   const paragraphs = () =>
     Array.from(view.container.querySelectorAll<HTMLElement>('.doc-paragraph'));
   return { ...view, paragraphs };

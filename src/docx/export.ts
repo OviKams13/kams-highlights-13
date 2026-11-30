@@ -5,9 +5,10 @@
  * The open model is not changed: marks are written into a copy of the XML, so a
  * document can be exported again after more taps.
  */
-import { rangesFromUnits } from '@/core/marks';
+import { exportRanges, type StyledUnits } from '@/core/marks';
 import { DOCUMENT_PART } from './open';
 import { collectParagraphs } from './paragraphs';
+import { charMarks } from './read-marks';
 import type { DocModel } from './types';
 import { applyMarks } from './write';
 import { replaceZipEntry } from './zip';
@@ -17,26 +18,41 @@ export const DEFAULT_SUFFIX = '_highlighted';
 
 export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+const NO_MARKS: StyledUnits = new Map();
+
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
-/** Marked units per paragraphIndex (ERD "UI state"). A missing paragraph has no highlight. */
-export type DocumentMarks = ReadonlyMap<number, readonly number[]>;
+/** Marks (unit → style) per paragraphIndex (ERD "UI state"). A missing paragraph has no mark. */
+export type DocumentMarks = ReadonlyMap<number, StyledUnits>;
 
 /** `<name><suffix>.docx`, where `name` is the original name without its extension. */
 export function exportFileName(name: string, suffix: string = DEFAULT_SUFFIX): string {
   return `${name.replace(/\.docx$/i, '')}${suffix}.docx`;
 }
 
-/** A copy of the document XML where the darkYellow highlights are exactly `marks`. */
+/**
+ * A copy of the document XML with the marks written (phase 11.2): every word
+ * gets exactly its mark; the characters outside the words follow `outsideStyle`
+ * (src/core/marks.ts), from what they have in the open file.
+ */
 export function writeMarks(
   doc: Pick<DocModel, 'xml' | 'paragraphs'>,
   marks: DocumentMarks,
 ): XMLDocument {
   const xml = doc.xml.cloneNode(true) as XMLDocument;
   const elements = collectParagraphs(xml);
-  for (const { index, words, gaps } of doc.paragraphs) {
+  for (const { index, text, charMap, words, gaps } of doc.paragraphs) {
     const element = elements[index];
-    if (element) applyMarks(element, rangesFromUnits(marks.get(index) ?? [], words, gaps));
+    if (!element) continue;
+    const original = charMarks(charMap);
+    const ranges = exportRanges(
+      text.length,
+      marks.get(index) ?? NO_MARKS,
+      words,
+      gaps,
+      (offset) => original[offset],
+    );
+    applyMarks(element, ranges);
   }
   return xml;
 }

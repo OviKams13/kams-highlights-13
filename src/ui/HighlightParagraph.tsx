@@ -1,13 +1,16 @@
 /**
- * One paragraph with its highlights: the port of `DefinitionText`
+ * One paragraph with its marks: the port of `DefinitionText`
  * (a.handoff-highlight.md §1.1), with no pencil toggle (D-12).
  *
- * A tap on a word switches it; a tap on the gap between two highlighted words
- * joins them into one mark (a second tap splits them again). Words are never
- * joined by themselves, and un-highlighting a word also removes the gaps beside
- * it (D-04). A gap with a tab or a line break can never be joined (D-05).
+ * A tap on a word gives it the pen (colour, bold, underline, italic), or takes
+ * the pen away when the word already has all of it (phase 11.4). A tap on the
+ * gap between two words that both have the pen joins them (a second tap splits
+ * them again). Words are never joined by themselves, and taking the pen off a
+ * word also takes it off the gaps beside it (D-04). A gap with a tab or a line
+ * break can never be joined (D-05).
  *
- * `React.memo`: a tap re-renders only its own paragraph (phase 6.5).
+ * `React.memo`: a tap re-renders only its own paragraph (phase 6.5). Changing
+ * the pen re-renders them all, since it changes which gaps can be tapped.
  */
 import {
   Fragment,
@@ -18,16 +21,27 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { canMarkSpace, joinableFromGaps } from '@/core/units';
-import type { ParagraphModel, RunFormat } from '@/docx/types';
-import { boxStyle, markerStyle, paragraphStyle, runStyle } from './docStyles';
+import {
+  allowedOutside,
+  canStyleSpace,
+  includesStyle,
+  isEmptyStyle,
+  type MarkStyle,
+  outsideStyle,
+  type StyledUnits,
+} from '@/core/marks';
+import { joinableFromGaps } from '@/core/units';
+import type { ParagraphModel, RunFormat, RunView } from '@/docx/types';
+import { boxStyle, markColors, markerStyle, paragraphStyle, runStyle } from './docStyles';
 import type { ToggleTarget } from './marksState';
 import { groupByMark, type Segment, segmentParagraph } from './segments';
 
 type HighlightParagraphProps = {
   paragraph: ParagraphModel;
-  /** Marked units of this paragraph, normalized. */
-  units: readonly number[];
+  /** Marks of this paragraph (unit → style), normalized. */
+  units: StyledUnits;
+  /** The current pen: decides which gaps can be tapped. */
+  pen: MarkStyle;
   /** Formatting of the paragraph itself (empty paragraphs, list marker). */
   base: RunFormat;
   onToggle: (paragraph: ToggleTarget, unit: number) => void;
@@ -41,12 +55,12 @@ function tagOf(level: number | undefined) {
 export const HighlightParagraph = memo(function HighlightParagraph({
   paragraph,
   units,
+  pen,
   base,
   onToggle,
 }: HighlightParagraphProps) {
   const segments = useMemo(() => segmentParagraph(paragraph), [paragraph]);
   const joinable = useMemo(() => joinableFromGaps(paragraph.gaps), [paragraph]);
-  const marked = new Set(units);
 
   // A unit that moves into or out of a <mark> is a new DOM node: give the
   // keyboard focus back to it.
@@ -72,32 +86,48 @@ export const HighlightParagraph = memo(function HighlightParagraph({
     return word ? paragraph.text.slice(word.start, word.end) : '';
   }
 
+  /** What the text outside the words may keep from the file (`allowedOutside`). */
+  function allowedFor(segment: Segment): MarkStyle {
+    const count = paragraph.words.length;
+    const { unit } = segment;
+    if (unit !== null) return allowedOutside(units, count, (unit - 1) / 2, (unit + 1) / 2);
+    if (count === 0) return allowedOutside(units, 0, null, null);
+    return segment.end <= paragraph.words[0]!.start
+      ? allowedOutside(units, count, null, 0)
+      : allowedOutside(units, count, count - 1, null);
+  }
+
   function renderSegment(segment: Segment, inMark: boolean): ReactNode {
     const { unit, pieces } = segment;
+    const mark = unit === null ? undefined : units.get(unit);
+    // The same rule as the export (src/core/marks.ts): a word shows exactly its
+    // mark; the text outside the words keeps part of its own formatting.
+    const isWord = unit !== null && unit % 2 === 0;
+    const allowed = isWord ? undefined : allowedFor(segment);
+    const styleOf = (run: RunView | undefined) =>
+      allowed ? outsideStyle(mark, run?.mark, allowed) : mark;
     const single = pieces.length === 1 ? pieces[0] : undefined;
     const content = single
       ? single.text
       : pieces.map((piece) => (
-          <span key={piece.start} style={runStyle(piece.run, inMark)}>
+          <span key={piece.start} style={runStyle(piece.run, inMark, styleOf(piece.run))}>
             {piece.text}
           </span>
         ));
     const style = single
-      ? runStyle(single.run, inMark)
+      ? runStyle(single.run, inMark, styleOf(single.run))
       : boxStyle(pieces.map((piece) => piece.run));
 
     if (unit === null) {
       return <span style={style}>{content}</span>;
     }
 
-    const on = marked.has(unit);
-
     if (unit % 2 === 0) {
       return (
         <span
           role="button"
           tabIndex={0}
-          aria-pressed={on}
+          aria-pressed={mark !== undefined}
           data-unit={unit}
           onClick={() => onToggle(paragraph, unit)}
           onKeyDown={(event) => onKey(event, unit)}
@@ -109,7 +139,10 @@ export const HighlightParagraph = memo(function HighlightParagraph({
       );
     }
 
-    const tappable = on || canMarkSpace(marked, unit, joinable);
+    const tappable = canStyleSpace(units, unit, pen, joinable);
+    // A tappable gap is "pressed" when it already has the pen: the next tap splits.
+    const on =
+      mark !== undefined && (!tappable || (!isEmptyStyle(pen) && includesStyle(mark, pen)));
     // The tint of a tappable gap must show, even over another highlight colour.
     if (tappable) delete style.backgroundColor;
     return (
@@ -153,12 +186,16 @@ export const HighlightParagraph = memo(function HighlightParagraph({
           {props.list.text}
         </span>
       )}
-      {groupByMark(segments, marked).map(({ marked: inMark, segments: group }) =>
-        inMark ? (
+      {groupByMark(segments, units).map(({ color, segments: group }) =>
+        color ? (
           <mark
             key={`m${group[0]!.start}`}
             className="hl-mark"
-            style={boxStyle(group.flatMap((segment) => segment.pieces.map((piece) => piece.run)))}
+            data-color={color}
+            style={{
+              ...boxStyle(group.flatMap((segment) => segment.pieces.map((piece) => piece.run))),
+              ...markColors(color),
+            }}
           >
             {group.map((segment) => (
               <Fragment key={segment.start}>{renderSegment(segment, true)}</Fragment>

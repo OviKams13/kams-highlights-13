@@ -3,6 +3,7 @@
  * tables in body order. Faithful but not pixel-exact (D-10).
  */
 import { useMemo } from 'react';
+import type { MarkStyle } from '@/core/marks';
 import { resolveRunFormat } from '@/docx/format';
 import type { Block, DocModel, ParagraphModel, RunFormat } from '@/docx/types';
 import { wChild } from '@/docx/xml';
@@ -19,6 +20,8 @@ export const CHUNK_SIZE = 20;
 type PageProps = {
   doc: Pick<DocModel, 'blocks' | 'paragraphs' | 'styles'>;
   marks: Marks;
+  /** The current pen (which gaps can be tapped). */
+  pen: MarkStyle;
   onToggle: (paragraph: ToggleTarget, unit: number) => void;
 };
 
@@ -36,7 +39,7 @@ function baseFormat(styles: DocModel['styles'], paragraph: ParagraphModel): RunF
   };
 }
 
-export function Page({ doc, marks, onToggle }: PageProps) {
+export function Page({ doc, marks, pen, onToggle }: PageProps) {
   const bases = useMemo(
     () => doc.paragraphs.map((paragraph) => baseFormat(doc.styles, paragraph)),
     [doc],
@@ -53,6 +56,7 @@ export function Page({ doc, marks, onToggle }: PageProps) {
             key={paragraph.index}
             paragraph={paragraph}
             units={marks.get(paragraph.index) ?? NO_UNITS}
+            pen={pen}
             base={bases[paragraph.index]!}
             onToggle={onToggle}
           />

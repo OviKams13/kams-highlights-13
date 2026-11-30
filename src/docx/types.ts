@@ -2,6 +2,7 @@
  * In-memory document model (ERD Part B). Rebuilt from the file every time it is opened.
  */
 import type JSZip from 'jszip';
+import type { MarkStyle } from '@/core/marks';
 import type { Gap, Span } from '@/core/tokenize';
 import type { NumberingTable, StyleTable } from './format';
 
@@ -98,18 +99,20 @@ export type RunFormat = {
   highlight?: string;
 };
 
-/** A piece of text with one formatting, for rendering. */
-export type RunView = {
+/**
+ * A piece of text with one formatting, for rendering. It leaves out the run's
+ * marks (direct highlight, bold, italic, underline that are on): those are drawn
+ * from the marks state, which the user changes (phase 11.3). What is left comes
+ * from the styles, e.g. a bold heading or a hyperlink's underline.
+ */
+export type RunView = RunFormat & {
   start: number;
   end: number;
-  fontFamily?: string;
-  sizePt?: number;
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  color?: string;
-  /** A highlight colour other than darkYellow (D-08). darkYellow is shown through the marks. */
-  originalHighlight?: string;
+  /**
+   * The run's own mark in the file, when it has one. Words take their mark from
+   * the marks state; the text outside the words keeps part of it (`outsideStyle`).
+   */
+  mark?: MarkStyle;
 };
 
 export type ParagraphModel = {
