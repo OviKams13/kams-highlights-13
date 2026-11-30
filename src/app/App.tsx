@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_PEN, type MarkStyle } from '@/core/marks';
 import { DocxOpenError, openDocx } from '@/docx/open';
+import { type Clipboard, openPasted } from '@/docx/paste';
 import type { DocModel } from '@/docx/types';
 import { receiveExternalFiles } from '@/pwa/externalFiles';
 import type { DocumentSummary } from '@/storage/db';
@@ -19,6 +20,7 @@ import { createSessions } from './sessions';
 import { UpdatePrompt } from './UpdatePrompt';
 
 const OPEN_ERROR = 'This file could not be opened. In WPS, use "Save as" → .docx, then import it.';
+const PASTE_ERROR = 'This text could not be opened. Save it as .docx in WPS, then import it.';
 const RECEIVE_ERROR = 'The file did not arrive. Use "Import a .docx" to choose it.';
 const RECENT_ERROR = 'This file could not be opened from this device. Import it again.';
 const DELETE_ERROR = 'This file could not be deleted from this device.';
@@ -70,6 +72,11 @@ export function App() {
 
   const openFile = useCallback(
     (file: File) => void show(() => openDocx(file, file.name), OPEN_ERROR),
+    [show],
+  );
+
+  const openPaste = useCallback(
+    (clipboard: Clipboard) => void show(() => openPasted(clipboard), PASTE_ERROR),
     [show],
   );
 
@@ -176,6 +183,7 @@ export function App() {
           error={error}
           dragging={dragging}
           onFile={openFile}
+          onPaste={openPaste}
           storageAvailable={storageAvailable}
           recent={recent}
           onOpenRecent={(id) => void show(() => sessions.load(id), RECENT_ERROR)}

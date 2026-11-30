@@ -207,7 +207,8 @@ export function createSessions(
       const db = await connect();
       const row = db && (await getDocument(db, id));
       if (!row) throw new Error('This document is no longer stored on the device.');
-      return openDocx(row.file, row.name);
+      const doc = await openDocx(row.file, row.name);
+      return row.origin ? { ...doc, origin: row.origin } : doc;
     },
 
     /** Deletes a file and its highlights from the device, and forgets it. */
